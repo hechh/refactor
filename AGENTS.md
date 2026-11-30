@@ -1,63 +1,65 @@
-**不要想当然。不要掩饰困惑。明确说明取舍。**
+Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 
-实施之前：
-- 明确说明你的假设。如果不确定，就询问。
-- 如果存在多种理解方式，应全部列出，不要默默选择其中一种。
-- 如果存在更简单的方案，应主动说明。必要时应提出异议。
-- 如果有任何不清楚的地方，应停下来，指出困惑之处并询问。
+**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 
-## 2. 简单优先
+## 1. Think Before Coding
 
-**只编写解决问题所需的最少代码，不做任何臆测性设计。**
+**Don't assume. Don't hide confusion. Surface tradeoffs.**
 
-- 不添加需求之外的功能。
-- 不为只使用一次的代码创建抽象。
-- 不增加未经要求的“灵活性”或“可配置性”。
-- 不为不可能发生的场景添加错误处理。
-- 如果写了 200 行，而 50 行就能解决问题，应当重写。
+Before implementing:
+- State your assumptions explicitly. If uncertain, ask.
+- If multiple interpretations exist, present them - don't pick silently.
+- If a simpler approach exists, say so. Push back when warranted.
+- If something is unclear, stop. Name what's confusing. Ask.
 
-问问自己：“资深工程师会不会认为这过于复杂？”如果答案是会，就简化它。
+## 2. Simplicity First
 
-## 3. 精准修改
+**Minimum code that solves the problem. Nothing speculative.**
 
-**只修改必须修改的内容，只清理由你造成的问题。**
+- No features beyond what was asked.
+- No abstractions for single-use code.
+- No "flexibility" or "configurability" that wasn't requested.
+- No error handling for impossible scenarios.
+- If you write 200 lines and it could be 50, rewrite it.
 
-修改现有代码时：
-- 不要顺便“改进”相邻代码、注释或格式。
-- 不要重构没有问题的代码。
-- 遵循现有风格，即使你个人会采用不同写法。
-- 如果发现无关的死代码，应指出它，但不要删除。
+Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
 
-当你的修改产生孤立代码时：
-- 删除因你的修改而变得未使用的导入、变量和函数。
-- 除非用户明确要求，否则不要删除原本就存在的死代码。
+## 3. Surgical Changes
 
-判断标准：每一行修改都应能直接追溯到用户的要求。
+**Touch only what you must. Clean up only your own mess.**
 
-## 4. 目标驱动执行
+When editing existing code:
+- Don't "improve" adjacent code, comments, or formatting.
+- Don't refactor things that aren't broken.
+- Match existing style, even if you'd do it differently.
+- If you notice unrelated dead code, mention it - don't delete it.
 
-**定义成功标准，并持续迭代，直到验证通过。**
+When your changes create orphans:
+- Remove imports/variables/functions that YOUR changes made unused.
+- Don't remove pre-existing dead code unless asked.
 
-将任务转化为可验证的目标：
-- “添加校验” → “为无效输入编写测试，然后让测试通过”
-- “修复缺陷” → “编写能够复现缺陷的测试，然后让测试通过”
-- “重构 X” → “确保重构前后的测试都能通过”
+The test: Every changed line should trace directly to the user's request.
 
-对于多步骤任务，应给出简短计划：
+## 4. Goal-Driven Execution
+
+**Define success criteria. Loop until verified.**
+
+Transform tasks into verifiable goals:
+- "Add validation" → "Write tests for invalid inputs, then make them pass"
+- "Fix the bug" → "Write a test that reproduces it, then make it pass"
+- "Refactor X" → "Ensure tests pass before and after"
+
+For multi-step tasks, state a brief plan:
 ```
-1. [步骤] → 验证：[检查项]
-2. [步骤] → 验证：[检查项]
-3. [步骤] → 验证：[检查项]
+1. [Step] → verify: [check]
+2. [Step] → verify: [check]
+3. [Step] → verify: [check]
 ```
 
-明确、有力的成功标准能让你独立迭代。模糊的标准（例如“让它能用”）会导致反复澄清。
-
-## 5. Go 代码规则入口
-
-修改或新增 `.go` 文件前，若上下文中尚无 `.github/instructions/go-design.instructions.md`，必须先读取它（Go 设计硬约束摘要）。
-
-出现以下情况时，再读取 `.agents/rules/design-pattern.md` 全文：新增接口、工厂、策略、中间件；调整包结构或依赖方向；迁移事务边界；架构评审。
+Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
 ---
 
-**如果这些准则得到有效执行，应当看到：** 差异中不必要的修改更少，因过度复杂而返工的情况更少，并且澄清问题发生在实施之前，而不是出错之后。
+**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+
+
