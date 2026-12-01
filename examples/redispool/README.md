@@ -1,24 +1,22 @@
 # Redis pool example
 
-This directory is a standalone Go module. It keeps the original package import path and the go-redis v8 API. Run these commands from this directory:
+This standalone Go module provides a named `RedisPool` and two adapters: `goredis` for Redis and `mockredis` for an isolated MiniRedis server. The module import path and go-redis v8 client API are unchanged.
+
+Run these commands from this directory:
 
 ```sh
 go test ./...
 go test -race ./...
 ```
 
-The `test` directory contains public-API regression tests. To also run the real-Redis scenario, set `REDISPOOL_REDIS_ADDR` to the address of an isolated Redis server, then run the same commands. The scenario uses independent clients and deletes the keys it creates.
-
 ## Lifecycle
 
-- Construct a pool with `NewRedisPool(goredis.New)` or `NewRedisPool(mockredis.New)`. A factory must return a fresh client on every call. A client whose `Init` fails is responsible for releasing its own resources.
-- `Init` stages all requested clients before publishing any. On success it adds or replaces the named clients without removing names omitted from the input. On failure it releases the staged clients and leaves the previous pool available.
-- `Close` removes all names before closing the clients. A returned client remains usable only while its connection is open; replacement or close can invalidate it. `Init` can be called again after `Close`.
-- `Component` decodes the `redispool` configuration section and publishes its pool to package-level `Get` only when initialization succeeds. Closing it unpublishes its own pool, without removing a different one.
+- Construct a pool with `NewRedisPool(goredis.New)` or `NewRedisPool(mockredis.New)`. A factory must return a fresh client each time. A client whose `Init` fails must release its own resources.
+- Pass a `map[string]*Config` to `pool.Init`. It initializes all requested clients before publishing any of them. On success it adds or replaces those names and leaves omitted names alone. On failure it closes the staged clients and keeps the previous pool available.
+- Use `pool.Get(name)` to look up a client; an unknown name returns `nil`. Replacement or `pool.Close()` can invalidate a client returned earlier. `Close` removes all names from lookup before closing the clients, and the pool can be initialized again.
+- The pool depends on `IClient`, not on either adapter. `goredis` applies key prefixes and translates `redis.Nil` for wrapped commands. Scripts receive a prefixed key but return raw Redis results and errors. Pipelines do not automatically prefix keys. `mockredis` always uses an isolated server and the `mock` prefix.
 
-## Batches
+## Migration
 
-- Values are grouped by client, Redis command type, and group name. For hashes the group name is the Redis key; for strings it is the optional field supplied to `NewValue` (empty by default). Within a group the input order is preserved.
-- `Save` only writes changed values; `SaveDirectly` writes all supplied values. Neither resets change markers. Serialization must succeed for all selected values before the first write.
-- Groups execute in first-seen order and stop on the first error. They are not a transaction: a command error cannot undo earlier successful groups. `Load` checks the reply count before decoding a group and passes missing values to the decoder as `nil`.
-- `mockredis` always starts an isolated server with its existing `mock` prefix. The go-redis adapter remains responsible for key prefixes and Redis error translation; raw scripts and pipelines retain their existing behavior.
+- Removed `Component`, `SetObject`, and the package-level `Get`. Decode configuration in the application, pass the named configs to `pool.Init`, and pass the pool to code that needs `pool.Get(name)`.
+- Removed `Value`, `Message`, `NewValue`, `HASH`, `STRING`, `Load`, `Save`, and `SaveDirectly`. For bulk operations, encode or decode values in the caller and use the selected client's `MGet`/`MSet` or `HMGet`/`HMSet` methods directly. The pool no longer groups commands or manages change markers.

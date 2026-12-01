@@ -5,14 +5,9 @@ import (
 	"time"
 
 	"github.com/go-redis/redis/v8"
-	"google.golang.org/protobuf/proto"
 )
 
-const (
-	HASH   = 1
-	STRING = 2
-)
-
+// IClient is the Redis adapter contract used by the pool and its callers.
 type IClient interface {
 	UniqueId() uint32
 	Init(cfg *Config) error
@@ -77,49 +72,4 @@ type IClient interface {
 	HKeys(key string) ([]string, error)
 	HLen(key string) (int64, error)
 	HSetNX(key, field string, value any) (bool, error)
-}
-
-type Message interface {
-	CloneMessageVT() proto.Message
-	MarshalVT() ([]byte, error)
-	UnmarshalVT([]byte) error
-}
-
-type Value struct {
-	Message
-	cli   IClient
-	class uint32
-	key   string
-	field string
-	times uint32
-}
-
-func (d *Value) Client() IClient { return d.cli }
-func (d *Value) Type() uint32    { return d.class }
-func (d *Value) Key() string     { return d.key }
-func (d *Value) Field() string   { return d.field }
-func (d *Value) IsChanged() bool { return d.times > 0 }
-func (d *Value) Change()         { d.times++ }
-func (d *Value) Reset()          { d.times = 0 }
-func (d *Value) Get() any        { return d.Message }
-
-func (d *Value) Clone() *Value {
-	return &Value{
-		Message: d.CloneMessageVT().(Message),
-		cli:     d.cli,
-		class:   d.class,
-		key:     d.key,
-		field:   d.field,
-	}
-}
-
-func NewValue(cli IClient, obj Message, t uint32, args ...string) *Value {
-	value := &Value{Message: obj, cli: cli, class: t}
-	if len(args) > 0 {
-		value.key = args[0]
-	}
-	if len(args) > 1 {
-		value.field = args[1]
-	}
-	return value
 }

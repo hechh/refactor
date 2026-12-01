@@ -10,6 +10,8 @@ import (
 	"github.com/hechh/framework/pkg/redispool"
 )
 
+var _ redispool.IClient = (*Client)(nil)
+
 // Client Redis客户端封装，组合go-redis.Client并添加key前缀支持
 type Client struct {
 	uuid uint32
@@ -41,7 +43,28 @@ func (d *Client) Init(cfg *redispool.Config) error {
 	if cfg == nil {
 		return fmt.Errorf("redis: nil config")
 	}
-	cli := redis.NewClient(&redis.Options{
+	next := redis.NewClient(redisOptions(cfg))
+	ctx, cancel := context.WithTimeout(d.Ctx(), 5*time.Second)
+	defer cancel()
+	if err := next.Ping(ctx).Err(); err != nil {
+		_ = next.Close()
+		return fmt.Errorf("redis ping: %w", err)
+	}
+
+	previous := d.Client
+	*d = Client{
+		Client: next,
+		uuid:   crc32.ChecksumIEEE([]byte(fmt.Sprintf("%s-%d", cfg.DbName, cfg.Db))),
+		prefix: cfg.Prefix,
+	}
+	if previous != nil {
+		_ = previous.Close()
+	}
+	return nil
+}
+
+func redisOptions(cfg *redispool.Config) *redis.Options {
+	return &redis.Options{
 		IdleTimeout:        1 * time.Minute,
 		MinIdleConns:       100,
 		DB:                 int(cfg.Db),
@@ -58,23 +81,7 @@ func (d *Client) Init(cfg *redispool.Config) error {
 		MaxConnAge:         0,
 		PoolTimeout:        4 * time.Second,
 		IdleCheckFrequency: 1 * time.Minute,
-	})
-
-	// 检查连接是否成功
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if _, err := cli.Ping(ctx).Result(); err != nil {
-		cli.Close()
-		return fmt.Errorf("redis ping: %w", err)
 	}
-	previous := d.Client
-	d.uuid = crc32.ChecksumIEEE([]byte(fmt.Sprintf("%s-%d", cfg.DbName, cfg.Db)))
-	d.Client = cli
-	d.prefix = cfg.Prefix
-	if previous != nil {
-		_ = previous.Close()
-	}
-	return nil
 }
 
 // Close 关闭连接，将redis.Nil转换为nil

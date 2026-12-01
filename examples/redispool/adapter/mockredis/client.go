@@ -9,6 +9,8 @@ import (
 	"github.com/hechh/framework/pkg/redispool/adapter/goredis"
 )
 
+var _ redispool.IClient = (*Client)(nil)
+
 // Client owns a MiniRedis server and the connection that talks to it.
 type Client struct {
 	*goredis.Client
