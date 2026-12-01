@@ -82,6 +82,8 @@ func (useCase *CancelOrder) Execute(ctx context.Context, req CancelOrderReq) (Ca
 	}
 
 	// 5. 发布事件：领域层只产生事件，具体发布方式由基础设施实现。
+	// 本示例用内存仓储，省略了事务；真实实现应在保存聚合的同一事务里写入 Outbox，
+	// 提交后再投递，否则会出现「订单已取消、事件没发出」或幽灵事件。
 	if err := useCase.events.Publish(ctx, event); err != nil {
 		return CancelOrderRsp{}, fmt.Errorf("发布订单取消事件: %w", err)
 	}
