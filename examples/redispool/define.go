@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/go-redis/redis/v8"
-	"github.com/hechh/framework/library/tplutil"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -115,11 +114,12 @@ func (d *Value) Clone() *Value {
 }
 
 func NewValue(cli IClient, obj Message, t uint32, args ...string) *Value {
-	return &Value{
-		Message: obj,
-		cli:     cli,
-		class:   t,
-		key:     tplutil.Index(args, 0, ""),
-		field:   tplutil.Index(args, 1, ""),
+	value := &Value{Message: obj, cli: cli, class: t}
+	if len(args) > 0 {
+		value.key = args[0]
 	}
+	if len(args) > 1 {
+		value.field = args[1]
+	}
+	return value
 }

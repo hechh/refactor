@@ -1,15 +1,18 @@
 package redispool
 
-var object *RedisPool
+import "sync/atomic"
 
-func SetObject(oj *RedisPool) {
-	object = oj
+var object atomic.Pointer[RedisPool]
+
+// SetObject publishes the pool used by Get. A nil pool clears the lookup.
+func SetObject(pool *RedisPool) {
+	object.Store(pool)
 }
 
-// GetByName 根据名称获取Redis客户端
+// Get returns the named Redis client from the published pool, if any.
 func Get(name string) IClient {
-	if object != nil {
-		return object.Get(name)
+	if pool := object.Load(); pool != nil {
+		return pool.Get(name)
 	}
 	return nil
 }
