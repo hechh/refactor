@@ -349,13 +349,9 @@ func TestRotationFailurePathsRecover(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "missing source":
-				if err := os.Remove(f.path); err != nil {
-					t.Fatal(err)
-				}
+				f.renameArchive = func(string, string) error { return os.ErrNotExist }
 			case "compression target":
-				if err := os.Symlink(filepath.Join(cfg.Dir, "missing", "archive.gz"), filepath.Join(cfg.Dir, "service_20260102_0.log.gz")); err != nil {
-					t.Fatal(err)
-				}
+				f.compressArchive = func(string) error { return os.ErrPermission }
 			}
 			if err := f.rotate(time.Now()); err == nil {
 				t.Fatal("rotation failure not reported")
@@ -402,19 +398,21 @@ func TestEmptyRotationArchiveCollisionsAndDirectoryErrors(t *testing.T) {
 	if err != nil || filepath.Base(path) != "service_collision_2.log" {
 		t.Fatal(path, err)
 	}
-	loop := filepath.Join(cfg.Dir, "service_loop_0.log.gz")
-	if err := os.Symlink(loop, loop); err != nil {
-		t.Fatal(err)
+	f.statArchive = func(path string) (os.FileInfo, error) {
+		if strings.HasSuffix(path, ".gz") {
+			return nil, os.ErrPermission
+		}
+		return nil, os.ErrNotExist
 	}
 	f.rollIndex = 0
-	if _, err := f.nextArchive("loop"); err == nil {
-		t.Fatal("gzip stat error lost")
+	if _, err := f.nextArchive("loop"); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("归档探测错误未报告：%v", err)
 	}
 	f.dir = filepath.Join(cfg.Dir, "missing")
 	if err := f.cleanup(time.Now()); err == nil {
 		t.Fatal("directory read error lost")
 	}
-	if err := compressFile(filepath.Join(cfg.Dir, "service_collision_0.log")); err != nil {
+	if err := compressFile(filepath.Join(cfg.Dir, "service_collision_0.log"), localGzipOps()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -488,20 +486,28 @@ func TestStaleLogRotationFailureRejectsNewLogger(t *testing.T) {
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
-	// A symlink loop produces a deterministic non-ENOENT archive stat error.
-	loop := filepath.Join(dir, "service_20200101_0.log")
-	if err := os.Symlink(loop, loop); err != nil {
+	cfg, _, err := resolveConfig(Config{Dir: dir, Compress: true})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if l, err := New(Config{Dir: dir, Compress: true}); err == nil {
-		shutdownLogger(t, l)
-		t.Fatal("stale rotation error ignored")
+	now := old.AddDate(1, 0, 0)
+	f, err := newRollingFile(cfg, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	f.statArchive = func(string) (os.FileInfo, error) { return nil, os.ErrPermission }
+	if s, err := newLogSink(cfg, f, now); s != nil || !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("启动轮转错误被忽略：%v", err)
+	}
+	if active, err := os.ReadFile(path); err != nil || string(active) != "stale" {
+		t.Fatalf("启动轮转失败改变了活动记录：%q，%v", active, err)
 	}
 }
 
 func TestArchiveNamespaceExhaustion(t *testing.T) {
 	dir := t.TempDir()
-	f := &rollingFile{dir: dir, base: "service", ext: ".log"}
+	f := &rollingFile{dir: dir, base: "service", ext: ".log", statArchive: os.Stat}
 	for i := range 10000 {
 		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("service_full_%d.log", i)), nil, 0600); err != nil {
 			t.Fatal(err)

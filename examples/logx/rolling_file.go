@@ -1,9 +1,8 @@
 package logx
 
 import (
-	"compress/gzip"
+	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,19 +10,22 @@ import (
 )
 
 type rollingFile struct {
-	path       string
-	dir        string
-	base       string
-	ext        string
-	maxBytes   int64
-	maxBackups int
-	maxAgeDays int
-	compress   bool
-	interval   string
-	file       *os.File
-	size       int64
-	period     string
-	rollIndex  int
+	path            string
+	dir             string
+	base            string
+	ext             string
+	maxBytes        int64
+	maxBackups      int
+	maxAgeDays      int
+	compress        bool
+	interval        string
+	file            *os.File
+	size            int64
+	period          string
+	rollIndex       int
+	statArchive     func(string) (os.FileInfo, error)
+	renameArchive   func(string, string) error
+	compressArchive func(string) error
 }
 
 func newRollingFile(cfg Config, now time.Time) (*rollingFile, error) {
@@ -48,6 +50,8 @@ func newRollingFile(cfg Config, now time.Time) (*rollingFile, error) {
 		maxBytes:   int64(cfg.MaxSizeMB) * 1024 * 1024,
 		maxBackups: cfg.MaxBackups, maxAgeDays: cfg.MaxAgeDays, compress: cfg.Compress,
 		interval: cfg.RollInterval, file: file, size: info.Size(), period: period,
+		statArchive: os.Stat, renameArchive: os.Rename,
+		compressArchive: func(path string) error { return compressFile(path, localGzipOps()) },
 	}, nil
 }
 
@@ -102,37 +106,22 @@ func (f *rollingFile) rotate(now time.Time) error {
 		f.period = periodKey(now, f.interval)
 		return nil
 	}
-	if f.file != nil {
-		if err := f.file.Close(); err != nil {
-			_ = f.reopen()
-			return err
-		}
-		f.file = nil
+	if err := f.Close(); err != nil {
+		return errors.Join(err, f.reopen())
 	}
 	archive, err := f.nextArchive(f.period)
 	if err != nil {
-		_ = f.reopen()
-		return err
+		return errors.Join(err, f.reopen())
 	}
-	if err := os.Rename(f.path, archive); err != nil {
-		_ = f.reopen()
-		return err
+	if err := f.renameArchive(f.path, archive); err != nil {
+		return errors.Join(err, f.reopen())
 	}
-	if f.compress {
-		if err := compressFile(archive); err != nil {
-			_ = f.reopen()
-			return err
-		}
-	}
-	file, err := os.OpenFile(f.path, os.O_CREATE|os.O_TRUNC|os.O_APPEND|os.O_WRONLY, 0644)
-	if err != nil {
-		_ = f.reopen()
-		return err
-	}
-	f.file = file
-	f.size = 0
+	// 原活动文件已移走，压缩失败也不能再让后续记录归入旧周期。
 	f.period = periodKey(now, f.interval)
-	return nil
+	if f.compress {
+		return errors.Join(f.compressArchive(archive), f.reopen())
+	}
+	return f.reopen()
 }
 
 func (f *rollingFile) nextArchive(date string) (string, error) {
@@ -140,12 +129,12 @@ func (f *rollingFile) nextArchive(date string) (string, error) {
 		name := fmt.Sprintf("%s_%s_%d%s", f.base, date, f.rollIndex, f.ext)
 		f.rollIndex++
 		path := filepath.Join(f.dir, name)
-		if _, err := os.Stat(path); err == nil {
+		if _, err := f.statArchive(path); err == nil {
 			continue
 		} else if !os.IsNotExist(err) {
 			return "", err
 		}
-		if _, err := os.Stat(path + ".gz"); err == nil {
+		if _, err := f.statArchive(path + ".gz"); err == nil {
 			continue
 		} else if !os.IsNotExist(err) {
 			return "", err
@@ -215,35 +204,6 @@ func (f *rollingFile) Close() error {
 	err := f.file.Close()
 	f.file = nil
 	return err
-}
-
-func compressFile(path string) error {
-	input, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer input.Close()
-	output, err := os.Create(path + ".gz")
-	if err != nil {
-		return err
-	}
-	writer := gzip.NewWriter(output)
-	_, copyErr := io.Copy(writer, input)
-	closeErr := writer.Close()
-	fileCloseErr := output.Close()
-	if copyErr != nil {
-		_ = os.Remove(path + ".gz")
-		return copyErr
-	}
-	if closeErr != nil {
-		_ = os.Remove(path + ".gz")
-		return closeErr
-	}
-	if fileCloseErr != nil {
-		_ = os.Remove(path + ".gz")
-		return fileCloseErr
-	}
-	return os.Remove(path)
 }
 
 func periodKey(t time.Time, interval string) string {
