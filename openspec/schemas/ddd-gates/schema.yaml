@@ -1,272 +1,243 @@
 name: ddd-gates
 version: 1
-description: Default OpenSpec workflow - proposal → specs → design → tasks
+description: 领域驱动设计工作流，包含边界声明、规格同步与契约验收
 artifacts:
   - id: proposal
     generates: proposal.md
-    description: Initial proposal document outlining the change
+    description: 说明变更动机、能力范围与边界影响的提案
     template: proposal.md
     instruction: |
-      Create the proposal document that establishes WHY this change is needed.
+      使用简体中文编写提案，说明为什么需要本次变更。正文与注释使用简体中文；
+      文件路径、命令、配置键及工具识别的固定标记保留原文。
+      `## Why` 与 `## What Changes` 必须精确保留，不翻译，也不在标题后追加中文；
+      在标题下用中文注释说明含义，避免影响 `openspec show` 解析。
 
-      Sections:
-      - **Why**: 1-2 sentences on the problem or opportunity. What problem does this solve? Why now?
-      - **What Changes**: Bullet list of changes. Be specific about new capabilities, modifications, or removals. Mark breaking changes with **BREAKING**.
-      - **Capabilities**: Identify which specs will be created or modified:
-        - **New Capabilities**: List capabilities being introduced. Each becomes a new `specs/<capability-path>/spec.md`. Name each capability for a durable system behavior (for example, `user-auth`), not the work in this change (for example, `add-login-endpoint`). Choose a cohesive boundary that can own related requirements as the system evolves; avoid broad catch-all capabilities. Use kebab-case for path segments you introduce (e.g., `user-auth` or `identity/user-auth`) and follow the project's existing spec organization.
-        - **Modified Capabilities**: List existing capabilities whose REQUIREMENTS are changing. Only include if spec-level behavior changes (not just implementation details). Each needs a delta spec file. Use the exact existing path under `openspec/specs/`. Leave empty if no requirement changes.
-      - **Impact**: Affected code, APIs, dependencies, or systems.
+      章节要求：
+      - **Why（变更动机）**：用 1-2 句话说明问题或机会，以及为什么现在需要处理。
+      - **What Changes（变更内容）**：逐项说明新增、修改或移除的能力；破坏性变更保留 **BREAKING** 标记并用中文说明影响。
+      - **能力清单**：明确哪些规格需要新增或修改：
+        - **新增能力**：每项对应一个 `specs/<capability-path>/spec.md`。
+          按持久的系统行为命名，例如 `user-auth`，不要按本次任务命名为 `add-login-endpoint`。
+          选择能持续承载相关需求的内聚边界，避免宽泛的兜底能力。
+          新增路径段使用短横线分隔的小写英文，例如 `user-auth` 或 `identity/user-auth`，并遵循项目现有组织方式。
+        - **修改的能力**：仅列出需求行为发生变化的已有能力，不包含纯实现细节变化。
+          每项都需要增量规格，使用 `openspec/specs/` 下的精确已有路径；没有变化时留空。
+      - **影响范围**：受影响的代码、公开接口、依赖或系统。
       - **边界与契约影响声明**: 逐条回答四问——裁决点、职责与依赖、一致性与副作用、歧义与假设。
         公开 API 未变不构成豁免；影响边界、权限、一致性或对外契约的歧义未确认前，不得把改动定为可执行。
         不涉及时写「不涉及」并说明依据，不要留空。
 
-      IMPORTANT: The Capabilities section is critical. It creates the contract between
-      proposal and specs phases. Research existing specs before filling this in:
-      run `openspec list --specs` for the project's capability inventory, then
-      `openspec show "<spec-id>" --type spec --json --no-scenarios` for any that
-      look related - that returns a capability's purpose and requirement texts
-      without pulling whole spec files into context. Append `--store "<id>"` to
-      both commands only for a registered standalone store, and keep `--type
-      spec`: a change and a spec sharing a name is otherwise an ambiguous-item
-      error. `openspec list` without `--specs` lists in-flight changes, not
-      specs - it never shows what the project already covers. Reuse an existing
-      capability's exact path instead of introducing a near-duplicate name.
-      The filtered read is only an overview. Before deciding what is already
-      covered or what should change, read each relevant spec in full, including
-      scenarios, with `openspec show "<spec-id>" --type spec` (same `--store` rule).
-      Each capability listed here will need a corresponding spec file.
+      能力清单是提案与规格之间的契约。填写前先运行 `openspec list --specs` 获取已有能力，
+      再用 `openspec show "<spec-id>" --type spec --json --no-scenarios` 查看相关能力的用途与需求概览。
+      仅在使用已注册的独立规格存储时，为这两个命令追加 `--store "<id>"`。
+      保留 `--type spec`，避免同名变更与规格产生歧义。
+      不带 `--specs` 的 `openspec list` 只列出进行中的变更，不能代替已有能力清单。
+      复用已有能力的精确路径，不要引入近似重复名称。
+      概览不足以判断覆盖范围；决策前必须用 `openspec show "<spec-id>" --type spec`
+      完整读取相关规格及场景，`--store` 的使用规则相同。每个声明的能力都必须有对应的增量规格。
 
-      Every change must either declare at least one capability (new or
-      modified) or explicitly opt out of specs: `openspec validate` rejects a
-      change with zero deltas unless the change's `.openspec.yaml` sets
-      `skip_specs: true`. Use `skip_specs: true` only when no spec-level
-      behavior changes (pure refactor, tooling, docs) - specs describe
-      behavior, so if behavior does not change, no spec should change either.
-      Do not invent a requirement just to satisfy validation.
+      每次变更至少声明一个新增或修改的能力；若没有规格层面的行为变化，必须在该变更的
+      `.openspec.yaml` 中设置 `skip_specs: true`，否则 `openspec validate` 会拒绝零增量变更。
+      该标记仅适用于纯重构、工具或文档等无行为变化的情况，不得为通过校验杜撰需求。
 
-      Keep it concise (1-2 pages). Focus on the "why" not the "how" -
-      implementation details belong in design.md.
-
-      This is the foundation - specs, design, and tasks all build on this.
+      提案保持 1-2 页，聚焦动机与范围；实现细节写入 design.md。
+      后续规格、设计与任务均以提案为基础。
     requires: []
 
   - id: specs
     generates: "specs/**/*.md"
-    description: Detailed specifications for the change
+    description: 定义系统行为、需求与可验证场景的增量规格
     template: spec.md
     instruction: |
-      Create specification files that define WHAT the system should do.
+      使用简体中文编写规格，定义系统应具备的行为。规格是行为契约，实现计划写入设计或任务文档。
+      仅保留工具识别所需的英文标题、关键字、命令与路径；新增需求、场景的名称及正文使用简体中文。
+      修改已有需求时保留须匹配的既有标题，不得仅为中文化重命名需求或改动无关的已有场景。
 
-      A spec is a behavior contract, not an implementation plan.
+      适合写入规格的内容：
+      - 用户或下游系统依赖的可观察行为
+      - 输入、输出与错误条件
+      - 安全、隐私、可靠性与兼容性等外部约束
+      - 可通过测试或明确检查验证的场景
 
-      Good spec content:
-      - Observable behavior users or downstream systems rely on
-      - Inputs, outputs, and error conditions
-      - External constraints (security, privacy, reliability, compatibility)
-      - Scenarios that can be tested or explicitly validated
+      内部类或函数名、库或框架选择、逐步实现细节与执行计划不写入规格。
+      若实现可以改变而不影响外部可见行为，该细节通常不属于规格。
 
-      Avoid in specs:
-      - Internal class/function names
-      - Library or framework choices
-      - Step-by-step implementation details
-      - Detailed execution plans (those belong in design.md or tasks.md)
+      为提案能力清单中的每个能力创建一个规格文件。
+      `<capability-path>` 是相对 `specs/` 的完整能力目录，例如 `user-auth` 或 `identity/user-auth`：
+      - 新增能力：使用提案声明的精确路径 `specs/<capability-path>/spec.md`。
+        新增路径段使用短横线分隔的小写英文，遵循现有结构；平铺项目不额外增加领域层级。
+      - 修改已有能力：使用 `openspec/specs/<capability-path>/` 的精确已有路径创建同路径增量文件。
+        编写前用 `openspec list --specs` 确认路径；仅在使用已注册的独立规格存储时追加 `--store "<id>"`。
+        拼错或杜撰路径会指向不存在的能力，不得借此移动或重命名能力。
 
-      Quick test: if the implementation can change without changing externally
-      visible behavior, it likely does not belong in the spec.
+      逐个生成或修订规格，区分中断恢复与上游变更：
+      - 先核对当前提案的能力路径、行为与边界声明，以及已有增量规格的实际内容。
+        中断恢复时保留已完整且一致的文件，从首个缺失或不一致的能力继续；不能仅凭文件存在就跳过核对。
+      - 提案或已确认契约变化时，同步修订受影响的需求与场景；保留未受影响的内容和用户修改，
+        不得整文件重新生成。用户修改与已确认契约冲突时，暂停冲突部分并说明差异，不得擅自覆盖。
+      - 检查缺失与多余的增量文件。提案已移除的能力若仍有增量，先核实是提案漏项还是增量过时，
+        再同步处理；不得视为已完成，也不得清理与本次变更无关的用户工作。
+      - 每次写入前用一行说明正在生成或修订哪个能力；每个文件起草完成即写入，
+        不要等待全部文件都起草完毕。
+      - 仅当能力集合、需求和场景与当前提案一致时结束。若已有设计或任务，同步检查受影响部分，
+        更新契约验证清单，撤销失效的任务完成标记和验收证据，重新验证。
 
-      Create one spec file per capability listed in the proposal's Capabilities section.
-      `<capability-path>` is the spec directory relative to `specs/` (for example,
-      `user-auth` or `identity/user-auth`). Preserve the full path:
-      - New capabilities: use the exact path from the proposal at `specs/<capability-path>/spec.md`. Any path segment newly introduced in the proposal must be kebab-case. Follow the project's existing organization; do not add a new domain level when the project uses a flat layout.
-      - Modified capabilities: use the exact existing path from `openspec/specs/<capability-path>/` when creating the delta at `specs/<capability-path>/spec.md`. Run `openspec list --specs` to confirm that path before writing the delta, appending `--store "<id>"` only for a registered standalone store - a mistyped or invented path targets a capability that does not exist rather than the one you meant. Do not move or rename the capability.
+      除非该变更的 `.openspec.yaml` 设置了 `skip_specs: true`，否则至少需要一个增量规格。
+      提案未声明能力且未设置该标记时，先修订提案；标记只适用于无规格行为变化的变更。
 
-      Write the spec files one at a time, so the user sees progress and an
-      interrupted run keeps the files it already wrote:
-      - Before writing anything, compare the capabilities the proposal lists
-        with the `specs/<capability-path>/spec.md` files that already exist,
-        and start with the first capability that has no file. Do not rewrite
-        an existing file unless the user asks you to.
-      - Before each file, say in one line which capability you are writing.
-      - Write each file as soon as you have drafted it. Do not plan every file
-        before writing the first.
-      - Stop when every capability the proposal lists has its file.
+      增量操作使用精确的二级标题，不翻译标题中的固定标记：
+      - **ADDED Requirements**：新增需求，可用于新能力或已有能力。
+      - **MODIFIED Requirements**：修改已有行为，必须包含完整的更新后需求及所有场景。
+      - **REMOVED Requirements**：删除已有需求，必须包含 **Reason**（原因）与 **Migration**（迁移方式）。
+      - **RENAMED Requirements**：仅重命名需求，使用 FROM:/TO: 格式。
+      修改、删除与重命名必须指向已有能力中的已有需求；新能力仅使用新增操作。
+      替换旧能力时，新增需求写入新能力，删除需求写入旧能力的增量文件，不得放在新能力文件中。
 
-      There must be at least one spec file unless the change's `.openspec.yaml`
-      sets `skip_specs: true` (no spec-level behavior change) - `openspec validate`
-      rejects a zero-delta change without that marker. If the proposal lists no
-      capabilities and `skip_specs` is not set, revisit the proposal first.
+      格式要求：
+      - 需求标题为 `### Requirement: <需求名称>`，其后写需求描述；新增名称使用简体中文，修改时沿用已有标题。
+      - 强制要求保留 SHALL 或 MUST 关键字，其余正文使用简体中文；避免使用表示可选的措辞。
+      - 场景标题为 `#### Scenario: <场景名称>`，新增名称使用简体中文；触发和结果分别保留 WHEN/GIVEN 与 THEN 标记。
+      - 场景必须使用四个井号 `####`，不能改成三级标题或普通列表，否则无法正确识别。
+      - 每个新增或修改的需求至少包含一个场景。每个场景必须有 WHEN/GIVEN 触发步骤和 THEN 结果步骤；
+        仅有 AND 或普通正文会产生警告，普通校验可能通过，但 `openspec validate --strict` 会失败。
+      - 每条需求从标题到首个场景之间的描述控制在 500 个字符以内。
+        新增需求或主规格超过该长度会产生警告，并导致严格校验失败。
+        新需求每条只表达一种行为，将示例和边界移入场景；多种行为拆成各自带场景的独立需求。
+        修改已有需求时保持完整，不得仅为满足长度限制拆分、删减或重写原文。
+        只有用户明确要求时，才在专门的变更中拆分已有长需求：修改块保留原标题及全部场景，
+        描述收敛为单一行为且不改变语义，被拆出的每种行为分别作为新增需求并附带场景。
 
-      Delta operations (use ## headers):
-      - **ADDED Requirements**: New capabilities
-      - **MODIFIED Requirements**: Changed behavior - MUST include full updated content
-      - **REMOVED Requirements**: Deprecated features - MUST include **Reason** and **Migration**
-      - **RENAMED Requirements**: Name changes only - use FROM:/TO: format
+      新能力的增量规格首节使用精确标题 `## Purpose`，正文用 1-2 句话、至少 50 个字符说明能力用途。
+      归档会将其复制到新主规格；缺少该节会留下待补充的用途占位文字。
+      已有能力的增量文件不添加该节，因为归档会忽略它。
+      如需修改已有用途或遗留的 TBD 占位文字，直接编辑
+      `<planningHome.root>/openspec/specs/<capability-path>/spec.md`。
+      `planningHome.root` 来自 `openspec instructions ... --json` 的响应，
+      已统一解析命令参数、项目配置或全局默认指定的独立存储；未使用独立存储时指向当前仓库。
+      始终使用该字段，不要自行推断根目录或改用仓库相对路径。
 
-      Format requirements:
-      - Each requirement: `### Requirement: <name>` followed by description
-      - Use SHALL/MUST for normative requirements (avoid should/may)
-      - Each scenario: `#### Scenario: <name>` with WHEN/THEN format
-      - **CRITICAL**: Scenarios MUST use exactly 4 hashtags (`####`). Using 3 hashtags or bullets will fail silently.
-      - Every requirement MUST have at least one scenario.
-      - Every scenario MUST have a WHEN/GIVEN step (its trigger) and a THEN step (its outcome). A scenario with only AND lines or plain prose still counts as a scenario, but `openspec validate` flags it as a warning: normal validation still passes, but `openspec validate --strict` fails on it.
-      - Keep each requirement's description (the text between `### Requirement:` and its first scenario) to 500 characters or fewer. `openspec validate` flags longer descriptions in ADDED requirements and in the main spec. This is a warning: normal validation still passes, but `openspec validate --strict` fails on it. When writing a new requirement, state one behavior per requirement: move examples and edge cases into scenarios, and split a requirement that covers several behaviors into separate `### Requirement:` blocks, each with its own scenarios. Under MODIFIED, keep the existing requirement block whole; never split, trim or rewrite existing text just to meet the length. Split an existing long requirement only when the user asks for it, in a change made for that purpose: under MODIFIED, keep its header and every scenario and cut its description down to one behavior without changing its meaning, then add each behavior you removed as its own ADDED requirement with its own scenarios.
+      修改已有需求的流程：
+      1. 在上述主规格路径中定位已有需求。
+      2. 从 `### Requirement:` 到全部场景完整复制该需求块。
+      3. 放入 `## MODIFIED Requirements`，按新的行为修订。
+      4. 保持需求标题与原文匹配，匹配时仅忽略空白差异。
+      仅复制部分内容会导致归档丢失原有细节；新增独立行为且不改变旧行为时使用新增操作。
 
-      New capabilities only: the delta spec's first section is `## Purpose` -
-      one or two sentences (50+ characters, or `openspec validate --strict`
-      reports it as too brief) describing what the capability is for. Archive
-      copies it into the main spec it creates; without it the new main spec is
-      left with a `TBD ... Update Purpose after archive` placeholder to fill in
-      by hand. Do NOT add `## Purpose` to a delta for an existing capability -
-      that spec already has one and the delta's is ignored. To change an
-      existing capability's Purpose - including a leftover `TBD` placeholder -
-      edit `<planningHome.root>/openspec/specs/<capability-path>/spec.md`
-      directly. `planningHome.root` comes from the `openspec instructions ...
-      --json` response. Always use it rather than a repo-relative path: it
-      resolves to the store whenever the change lives in one - whether that
-      came from `--store`, a project `store:` pointer, or a global default
-      store - and to the current repository otherwise. Do not try to work out
-      which case applies; the field already has.
-
-      MODIFIED requirements workflow:
-      1. Locate the existing requirement in `<planningHome.root>/openspec/specs/<capability-path>/spec.md` (the same store-aware root as above)
-      2. Copy the ENTIRE requirement block (from `### Requirement:` through all scenarios)
-      3. Paste under `## MODIFIED Requirements` and edit to reflect new behavior
-      4. Ensure header text matches exactly (whitespace-insensitive)
-
-      Common pitfall: Using MODIFIED with partial content loses detail at archive time.
-      If adding new concerns without changing existing behavior, use ADDED instead.
-
-      Example (a new capability, so its first section is `## Purpose`):
+      新能力示例（仅新增需求；如需删除旧需求，另写已有能力的增量文件）：
       ```
-      # Spec Delta
+      # 规格变更
 
       ## Purpose
 
-      Lets users take their data out of the product in a portable format.
+      为用户提供可主动发起的数据导出能力，使用户能够按权限获取并保存完整的个人数据，
+      以便离线查阅、备份及在其他系统中复用，同时保持已有的数据访问权限与隐私约束。
 
       ## ADDED Requirements
 
-      ### Requirement: User can export data
-      The system SHALL allow users to export their data in CSV format.
+      ### Requirement: 用户导出个人数据
+      系统 MUST 允许用户将有权访问的个人数据导出为 CSV 文件。
 
-      #### Scenario: Successful export
-      - **WHEN** user clicks "Export" button
-      - **THEN** system downloads a CSV file with all user data
-
-      ## REMOVED Requirements
-
-      ### Requirement: Legacy export
-      **Reason**: Replaced by new export system
-      **Migration**: Use new export endpoint at /api/v2/export
+      #### Scenario: 导出成功
+      - **WHEN** 用户发起个人数据导出
+      - **THEN** 系统返回包含该用户有权访问的全部个人数据的 CSV 文件
       ```
 
-      Specs should be testable - each scenario is a potential test case.
+      规格必须可验证，每个场景都应能对应具体用例。
     requires:
       - proposal
 
   - id: design
     generates: design.md
-    description: Technical design document with implementation details
+    description: 说明实现方案、关键决策与风险的设计文档
     template: design.md
     instruction: |
-      Create the design document that explains HOW to implement the change.
+      使用简体中文编写设计，说明如何实现变更及关键技术决策的理由。
+      本工作流的任务阶段依赖设计，因此每次变更都必须生成 design.md。
+      简单变更仅保留「背景与约束」「设计决策」，简述「无需额外设计」的依据、直接实施路径及需保留的契约，
+      并引用提案；删除其余不适用章节，不为填满模板杜撰架构、备选方案或风险。
 
-      When to include design.md (create only if any apply):
-      - Cross-cutting change (multiple services/modules) or new architectural pattern
-      - New external dependency or significant data model changes
-      - Security, performance, or migration complexity
-      - Ambiguity that benefits from technical decisions before coding
+      满足任一条件时，展开相关设计：
+      - 跨服务或模块的变更，或新增架构模式
+      - 新增外部依赖，或显著的数据模型变化
+      - 涉及安全、性能或迁移复杂度
+      - 存在需要在编码前作出技术决策的歧义
 
-      Sections:
-      - **Context**: Only the current state and constraints needed to explain the approach. Reference the proposal for motivation instead of restating it (e.g., "See proposal.md - Why").
-      - **Goals / Non-Goals**: What this design achieves and explicitly excludes. Don't restate the proposal's scope - add only design-level boundaries.
-      - **Decisions**: Key technical choices with rationale (why X over Y?). Include alternatives considered for each decision.
-      - **Risks / Trade-offs**: Known limitations, things that could go wrong. Format: [Risk] → Mitigation
-      - **Migration Plan**: Steps to deploy, rollback strategy (if applicable)
-      - **Open Questions**: Unknowns that can safely be answered later without
-        changing the specs, the approach, or the task breakdown. Omit if none.
+      章节要求：
+      - **背景与约束**：仅记录解释方案所必需的现状和约束；变更动机引用提案，不重复抄写。
+      - **目标与非目标**：只补充设计层面的目标与边界，不重复提案范围。
+      - **设计决策**：说明关键技术选择、理由与考虑过的替代方案。
+      - **风险与权衡**：列出已知限制及可能的问题，采用「风险 → 应对措施」的形式。
+      - **迁移计划**：适用时记录部署步骤与回滚策略，否则省略。
+      - **待确认问题**：只记录可安全推迟、不会改变规格、实现方案或任务拆分的问题；没有则省略。
 
-      Open questions are for genuinely deferrable unknowns, not decisions you
-      skipped. If a question would change the specs, the chosen approach, or
-      the task breakdown, resolve it now - ask the user instead of guessing.
-
-      Focus on architecture and approach, not line-by-line implementation.
-      The proposal covers why and what; design covers how. Reference the
-      proposal for motivation and, once written, the specs for requirements -
-      if a section would only restate them, point to them instead.
-
-      Good design docs explain the "why" behind technical decisions.
+      影响规格、实现方案或任务拆分的问题必须先解决，必要时向用户确认，不得猜测后列为待办。
+      聚焦架构与实现路径，不逐行描述代码；需求引用规格，动机引用提案，避免重复。
     requires:
       - proposal
 
   - id: tasks
     generates: tasks.md
-    description: Implementation checklist with trackable tasks
+    description: 包含验证方式、契约清单与验收核对的可追踪任务
     template: tasks.md
     instruction: |
-      Create the task list that breaks down the implementation work.
+      使用简体中文编写任务清单，将实现工作拆为可执行、可验证的任务。
+      生成或修订前，核对当前提案、规格、设计的范围、行为与边界是否一致，并检查设计中的待确认问题。
+      影响构建内容、方案或任务拆分的歧义必须先确认，不能隐含在任务假设中。
+      上游变更时同步调整受影响的任务与契约清单，撤销失效的完成标记与验收证据，重新验证。
 
-      Before writing tasks, check design.md for Open Questions. If any of them
-      would change what gets built, resolve them with the user first - do not
-      bake an unstated assumption into the task list.
+      执行阶段根据复选框追踪进度，必须遵循模板。
+      框内只有 x 时视为完成，不区分大小写且忽略空格，例如 `- [ x]` 也算完成。
+      其他标记，包括 `- [~]`、`- [-]` 与 `- []` 均视为未完成；没有复选框的行不参与进度追踪。
 
-      **IMPORTANT: Follow the template below for tracked tasks.** The apply phase parses
-      checkbox format to track progress. A box holding only `x` counts as done,
-      upper or lower case and with any spacing, so `- [ x]` is done too. Every
-      other marker, including `- [~]`, `- [-]` and an empty `- []`, reads as
-      unfinished. A line with no checkbox is not tracked at all.
-
-      Guidelines:
-      - Group related tracked tasks under ## numbered headings
-      - Each tracked task MUST be a checkbox: `- [ ] X.Y Task description`
-      - Tasks should be small enough to complete in one session
+      编写要求：
+      - 使用带编号的二级标题组织相关任务。
+      - 每个追踪任务使用 `- [ ] X.Y 任务描述及验证方式`，粒度应能在一次工作会话中完成。
       - 在任务组之后追加 `## 契约验证清单` 表格：契约、场景、预期结果、禁止的副作用、用例、
-        执行环境。该节是参考信息，不得使用复选框，apply 不追踪它。需要 `## Workflow follow-up`
-        时仍放在文件最末尾（契约验证清单之后）。
-      - Order tasks by dependency (what must be done first?)
-      - Track implementation and verification work that can be completed before
-        archive. If the requested workflow includes archive or work that requires
-        this change to be archived, preserve those steps as plain bullets in an
-        optional `## Workflow follow-up` section at the end of tasks.md. These
-        bullets are reference information outside tracked task progress.
-      - Each task MUST state how to verify completion (a test, command,
-        observable behavior, or delivered artifact). Put the verification in
-        that task's checkbox description. Use a separate verification task only
-        when it checks broader integration or system behavior that spans
-        multiple implementation tasks.
-      - Each task group MUST land the tests and documentation its own work
-        calls for. Do NOT collect testing or documentation into a final group -
-        when a late group first exercises work from an early one, the failures
-        cascade back through every group in between and force rework. A group
-        whose work calls for neither, such as scaffolding or dependency setup,
-        carries neither. A final group is for integration checks only, not for
-        the tests and docs an earlier group owed.
+        执行环境。表格不使用复选框；每行在「用例」列关联验证任务编号及具体用例或文档检查方式，
+        允许同一任务覆盖多行。在「执行环境」列区分计划与实测，执行后补充实际环境、命令、结果及单项状态。
+        这里记录验证证据的来源，不要求设计生产运行环境；不得把计划冒充实测。
+        场景覆盖按 `.agents/rules/test-standards.md`，状态按 `.agents/rules/acceptance-standards.md`。
+        不适用项写明契约依据；纯文档变更登记内容、链接与格式检查，不杜撰代码测试。
+      - 最后增加被追踪的验收核对任务：逐项核对契约清单，在 tasks.md 的 `## 验收证据报告`
+        中按验收规范记录结论，并确认整体结论为「通过」。该任务仅汇总与核对已有证据，
+        不承接前序任务应完成的测试；存在失败或未验证项时保持未完成，「有条件通过」也不得勾选。
+      - 按依赖顺序安排任务。仅追踪归档前可完成的实现与验证；归档本身及归档后的工作，
+        放在文件末尾可选的 `## 工作流后续事项` 中，使用普通列表，不纳入任务进度。
+        验收证据报告放在契约清单之后、工作流后续事项之前。
+      - 每个任务的复选框描述中必须写明完成验证方式，例如测试、命令、可观察行为或交付产物。
+        独立验证任务仅用于跨多项实现的整体行为检查，或最后的验收证据核对。
+      - 各任务组同步完成自身所需的测试与文档，不得集中拖到最后；无需测试或文档的准备工作不强行补齐。
+        最后阶段可做整体检查与验收核对，不能代替前序任务应完成的测试和文档。
 
-      Example:
+      示例：
       ```
-      # Tasks
+      # 任务清单
 
-      ## 1. Setup
+      ## 1. 准备工作
 
-      - [ ] 1.1 Create new module structure and verify expected files are present
-      - [ ] 1.2 Add dependencies to package.json and verify package installation succeeds
+      - [ ] 1.1 创建必要的模块文件，并核对所需文件齐全
+      - [ ] 1.2 配置所需依赖，并确认安装成功
 
-      ## 2. Core Implementation
+      ## 2. 核心实现
 
-      - [ ] 2.1 Implement data export function and verify the export test passes
-      - [ ] 2.2 Add CSV formatting utilities and verify unit tests cover quoting and delimiters
-      - [ ] 2.3 Document the export API in docs/export.md and verify the documented command runs as written
-      ```
+      - [ ] 2.1 实现数据导出，并运行导出用例验证结果
+      - [ ] 2.2 实现 CSV 格式处理，并运行覆盖引号与分隔符的单元测试
+      - [ ] 2.3 编写导出接口文档，并核对其中命令可按说明执行
 
-      When applicable, append workflow follow-up as plain bullets, for example:
-      ```
-      ## Workflow follow-up
+      ## 3. 验收核对
 
-      - Archive the change after the project's review requirements are satisfied.
-      - Verify the archived result.
+      - [ ] 3.1 核对契约清单与实际证据，记录验收证据报告，确认整体结论为「通过」
       ```
 
-      Reference specs for what needs to be built, design for how to build it.
+      需要时在末尾追加普通列表形式的后续事项，例如：
+      ```
+      ## 工作流后续事项
+
+      - 满足项目审查要求后归档变更。
+      - 核对归档结果。
+      ```
+
+      构建内容以规格为准，实现方式以设计为准。
     requires:
       - specs
       - design
@@ -275,5 +246,25 @@ apply:
   requires: [tasks]
   tracks: tasks.md
   instruction: |
-    Read context files, work through pending tasks, mark complete as you go.
-    Pause if you hit blockers or need clarification.
+    使用简体中文说明执行进度与验收结论，保留工具识别的命令、路径及固定标记。
+    开始执行前读取上下文文件、`.agents/rules/test-standards.md` 与 `.agents/rules/acceptance-standards.md`。
+    涉及规则归属、职责边界、依赖方向或一致性时，先读 `.agents/rules/domain-driven-design.md`，
+    核对提案的边界四问。每条业务规则保持唯一权威实现，不得擅自改变事务边界或失败语义。
+
+    先核对提案、规格、设计、任务与契约清单的一致性。若有缺失、过时内容、未关联验证任务的清单项，
+    或缺少最后的验收核对任务，先补齐再推进受影响的实现。
+    上游变化后撤销受影响任务的失效完成标记与证据，重新验证，不能仅凭文件存在或已勾选推进。
+
+    按依赖执行待办；只有任务描述的验证已实际完成且结果满足预期时才能勾选。
+    每次验证后更新契约清单的实际环境、命令、结果与状态；用例缺失、未运行、被跳过、
+    过滤条件未命中或环境不符均记为「未验证」，不适用项写明依据。
+    默认使用进程内单元测试或测试替身；仅在用户明确要求时执行真实组件集成测试。
+    纯文档变更仅核对内容、链接与格式，不运行无关代码测试。
+
+    收尾时按验收规范在 tasks.md 的 `## 验收证据报告` 中记录整体结论、实际验证环境、
+    执行命令与结果、场景覆盖、边界走查、并发与基准、必测项及补测计划，并在交付回复中报告。
+    只有整体结论为「通过」才能勾选最后的验收核对任务并宣称全部完成。
+    「有条件通过」必须满足验收规范的延期条件，逐项登记补测环境、命令与触发条件；
+    未执行的验证任务及验收核对任务仍保持未完成。「未通过」时修复问题或说明阻塞。
+    文件齐全、任务勾选进度或 schema 校验通过均不能代替验收证据。
+    遇到阻塞或影响契约的未确认歧义时暂停受影响任务，继续不依赖它的工作。

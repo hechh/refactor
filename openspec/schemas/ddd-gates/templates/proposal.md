@@ -1,37 +1,33 @@
-# Proposal
+# 变更提案
+
+<!-- 使用简体中文填写。Why 与 What Changes 是工具固定标题，必须精确保留；其余标题和说明使用中文。 -->
 
 ## Why
 
-<!-- Explain the motivation for this change. What problem does this solve? Why now? -->
+<!-- 变更动机：说明解决什么问题，以及为什么现在需要处理。 -->
 
 ## What Changes
 
-<!-- Describe what will change. Be specific about new capabilities, modifications, or removals. -->
+<!-- 变更内容：逐项说明新增、修改或移除的能力；破坏性变更保留 **BREAKING** 标记并用中文说明。 -->
 
-## Capabilities
+## 能力清单
 
-### New Capabilities
-<!-- Capabilities being introduced. Name each capability for a cohesive system
-     behavior that can own related requirements as the system evolves. Do not name
-     implementation tasks or proposal sections. Avoid broad catch-all names. Use
-     kebab-case for path segments you introduce (e.g., user-auth or identity/user-auth)
-     that follow the project's existing spec organization. Each creates
-     specs/<capability-path>/spec.md. -->
-- `<capability-path>`: <brief description of what this capability covers>
+### 新增能力
+<!-- 按内聚、持久的系统行为命名，不使用本次任务名称，也不设置宽泛的兜底能力。
+     新增路径段使用短横线分隔的小写英文，例如 user-auth 或 identity/user-auth，遵循现有规格结构。
+     每项对应 specs/<capability-path>/spec.md；无新增能力时删除占位行。 -->
+- `<能力路径>`：<能力覆盖范围的简要说明>
 
-### Modified Capabilities
-<!-- Existing capabilities whose REQUIREMENTS are changing (not just implementation).
-     Only list here if spec-level behavior changes. Each needs a delta spec file.
-     Use the exact existing path under openspec/specs/. Leave empty if no requirement
-     changes. A change with no capabilities at all (pure refactor, tooling, docs)
-     must set `skip_specs: true` in its .openspec.yaml - openspec validate rejects
-     a zero-delta change without that marker. Do not invent a requirement just to
-     satisfy validation. -->
-- `<existing-capability-path>`: <what requirement is changing>
+### 修改的能力
+<!-- 仅列出需求行为改变的已有能力，不包含纯实现变化；每项需要对应增量规格。
+     使用 openspec/specs/ 下的精确已有路径，无变化时删除占位行。
+     若没有新增或修改的能力，须在本次变更的 .openspec.yaml 设置 skip_specs: true；
+     该标记仅适用于纯重构、工具或文档等无规格行为变化的情况，不得为通过校验杜撰需求。 -->
+- `<已有能力路径>`：<发生变化的需求>
 
-## Impact
+## 影响范围
 
-<!-- Affected code, APIs, dependencies, systems -->
+<!-- 受影响的代码、公开接口、依赖或系统。 -->
 
 ## 边界与契约影响声明
 

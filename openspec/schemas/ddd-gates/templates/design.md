@@ -1,21 +1,25 @@
-# Design
+# 技术设计
 
-## Context
+<!-- 每次变更都保留本文件，使用简体中文填写。
+     简单变更仅保留「背景与约束」「设计决策」，说明无需额外设计的依据、实施路径与需保留的契约，
+     并引用提案；删除其余不适用章节，不为填满模板杜撰设计。复杂变更按需展开相关章节。 -->
 
-<!-- Current state and constraints that shape the approach. See proposal.md for motivation - don't restate it -->
+## 背景与约束
 
-## Goals / Non-Goals
+<!-- 仅记录影响方案的现状与约束；变更动机引用 proposal.md，不重复抄写。 -->
 
-**Goals:**
-<!-- What this design aims to achieve -->
+## 目标与非目标
 
-**Non-Goals:**
-<!-- What is explicitly out of scope -->
+**目标：**
+<!-- 本设计要实现的目标。 -->
 
-## Decisions
+**非目标：**
+<!-- 本设计明确不涉及的事项。 -->
 
-<!-- Key design decisions with rationale and alternatives considered -->
+## 设计决策
 
-## Risks / Trade-offs
+<!-- 关键技术选择、理由与考虑过的替代方案。 -->
 
-<!-- Known risks and trade-offs -->
+## 风险与权衡
+
+<!-- 已知限制及可能的问题，采用「风险 → 应对措施」的形式。 -->
