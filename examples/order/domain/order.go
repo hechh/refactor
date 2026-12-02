@@ -60,10 +60,27 @@ func (order *Order) Cancel(approval CancellationApproval) (OrderCancelled, error
 	if order.status == Cancelled {
 		return OrderCancelled{}, ErrOrderAlreadyCancelled
 	}
-	if !approval.matches(*order) {
+	if approval != order.cancellationSnapshot() {
 		return OrderCancelled{}, ErrInvalidCancellationApproval
 	}
 
 	order.status = Cancelled
 	return newOrderCancelled(*order), nil
+}
+
+// CancellationApproval 绑定取消政策签发时的订单快照；外部调用方不能填写快照字段。
+type CancellationApproval struct {
+	orderID    OrderID
+	customerID CustomerID
+	status     OrderStatus
+	total      Money
+}
+
+func (order Order) cancellationSnapshot() CancellationApproval {
+	return CancellationApproval{
+		orderID:    order.id,
+		customerID: order.customerID,
+		status:     order.status,
+		total:      order.total,
+	}
 }

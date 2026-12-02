@@ -6,6 +6,7 @@ import (
 
 	"example.com/ddd/layering/application"
 	"example.com/ddd/layering/domain"
+	"example.com/ddd/layering/infrastructure/memory"
 )
 
 const (
@@ -93,62 +94,21 @@ func mustCancelledOrder(t *testing.T, order domain.Order, customer domain.Custom
 	return order
 }
 
-// recordingOrderRepository 是订单仓储的测试替身，记录写库次数以断言“拒绝时不写库”。
+// recordingOrderRepository 包装真实内存仓储，只记录保存尝试并支持注入保存错误。
 type recordingOrderRepository struct {
-	orders    map[string]domain.Order
+	*memory.OrderRepository
 	saveErr   error
 	saveCalls int
 	trace     *[]string
 }
 
-func newRecordingOrderRepository(trace *[]string) *recordingOrderRepository {
-	return &recordingOrderRepository{orders: make(map[string]domain.Order), trace: trace}
-}
-
-func (repository *recordingOrderRepository) Get(ctx context.Context, id domain.OrderID) (domain.Order, error) {
-	if err := ctx.Err(); err != nil {
-		return domain.Order{}, err
-	}
-	order, ok := repository.orders[id.String()]
-	if !ok {
-		return domain.Order{}, domain.ErrOrderNotFound
-	}
-	return order, nil
-}
-
 func (repository *recordingOrderRepository) Save(ctx context.Context, order domain.Order) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	repository.saveCalls++
+	*repository.trace = append(*repository.trace, "save")
 	if repository.saveErr != nil {
 		return repository.saveErr
 	}
-	repository.saveCalls++
-	repository.orders[order.ID().String()] = order
-	if repository.trace != nil {
-		*repository.trace = append(*repository.trace, "save")
-	}
-	return nil
-}
-
-// recordingCustomerRepository 是客户仓储的测试替身。
-type recordingCustomerRepository struct {
-	customers map[string]domain.Customer
-}
-
-func newRecordingCustomerRepository() *recordingCustomerRepository {
-	return &recordingCustomerRepository{customers: make(map[string]domain.Customer)}
-}
-
-func (repository *recordingCustomerRepository) Get(ctx context.Context, id domain.CustomerID) (domain.Customer, error) {
-	if err := ctx.Err(); err != nil {
-		return domain.Customer{}, err
-	}
-	customer, ok := repository.customers[id.String()]
-	if !ok {
-		return domain.Customer{}, domain.ErrCustomerNotFound
-	}
-	return customer, nil
+	return repository.OrderRepository.Save(ctx, order)
 }
 
 // recordingPublisher 记录已发布事件，并提供保存与发布的先后顺序记录。
@@ -160,24 +120,22 @@ type recordingPublisher struct {
 }
 
 func (publisher *recordingPublisher) Publish(ctx context.Context, event domain.Event) error {
+	publisher.calls++
+	*publisher.trace = append(*publisher.trace, "publish")
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if publisher.publishErr != nil {
 		return publisher.publishErr
 	}
-	publisher.calls++
 	publisher.events = append(publisher.events, event)
-	if publisher.trace != nil {
-		*publisher.trace = append(*publisher.trace, "publish")
-	}
 	return nil
 }
 
-// cancelCase 组装取消用例所需的内存仓储、取消政策与事件发布器。
 type cancelCase struct {
+	t         *testing.T
 	orders    *recordingOrderRepository
-	customers *recordingCustomerRepository
+	customers *memory.CustomerRepository
 	publisher *recordingPublisher
 	policy    domain.CancellationPolicy
 	useCase   *application.CancelOrder
@@ -187,32 +145,40 @@ type cancelCase struct {
 func newCancelCase(t *testing.T) *cancelCase {
 	t.Helper()
 	cancel := &cancelCase{
-		customers: newRecordingCustomerRepository(),
+		t:         t,
+		customers: memory.NewCustomerRepository(),
 		policy:    mustPolicy(t, shippedLimitCents, testCurrency),
-		publisher: &recordingPublisher{},
 	}
-	cancel.publisher.trace = &cancel.trace
-	cancel.orders = newRecordingOrderRepository(&cancel.trace)
+	cancel.publisher = &recordingPublisher{trace: &cancel.trace}
+	cancel.orders = &recordingOrderRepository{OrderRepository: memory.NewOrderRepository(), trace: &cancel.trace}
 	cancel.useCase = application.NewCancelOrder(cancel.orders, cancel.customers, cancel.policy, cancel.publisher)
 	return cancel
 }
 
-// putOrder 直接预置订单快照，不经过仓储 Save，避免污染写库计数。
+// 预置订单时绕过记录层，不计入取消用例的保存次数。
 func (cancel *cancelCase) putOrder(order domain.Order) {
-	cancel.orders.orders[order.ID().String()] = order
+	cancel.t.Helper()
+	if err := cancel.orders.OrderRepository.Save(context.Background(), order); err != nil {
+		cancel.t.Fatalf("预置订单失败：%v", err)
+	}
 }
 
-// putCustomer 直接预置客户快照。
 func (cancel *cancelCase) putCustomer(customer domain.Customer) {
-	cancel.customers.customers[customer.ID().String()] = customer
+	cancel.t.Helper()
+	if err := cancel.customers.Save(context.Background(), customer); err != nil {
+		cancel.t.Fatalf("预置客户失败：%v", err)
+	}
 }
 
-// execute 以给定订单编号调用取消用例。
 func (cancel *cancelCase) execute(orderID string) (application.CancelOrderRsp, error) {
 	return cancel.useCase.Execute(context.Background(), application.CancelOrderReq{OrderID: orderID})
 }
 
-// storedOrder 读取仓储中已存在的订单快照。
 func (cancel *cancelCase) storedOrder(orderID string) domain.Order {
-	return cancel.orders.orders[orderID]
+	cancel.t.Helper()
+	order, err := cancel.orders.Get(context.Background(), mustOrderID(cancel.t, orderID))
+	if err != nil {
+		cancel.t.Fatalf("读取订单失败：%v", err)
+	}
+	return order
 }

@@ -8,8 +8,7 @@ import (
 	"example.com/ddd/layering/domain"
 )
 
-// ConsolePublisher 是事件发布端口的演示实现。
-// 真实项目可以在这里接入 Outbox 或消息队列，而不修改应用层和领域层。
+// ConsolePublisher 将领域事件写到控制台，不提供可靠投递。
 type ConsolePublisher struct{}
 
 var _ application.EventPublisher = ConsolePublisher{}

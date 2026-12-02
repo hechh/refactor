@@ -31,7 +31,7 @@ func (policy CancellationPolicy) Approve(order Order, customer Customer) (Cancel
 
 	switch order.status {
 	case Pending:
-		return newCancellationApproval(order), nil
+		// 待发货订单不受客户等级和金额上限限制。
 	case Shipped:
 		withinLimit, err := order.total.LessThanOrEqual(policy.shippedOrderLimit)
 		if err != nil {
@@ -40,33 +40,8 @@ func (policy CancellationPolicy) Approve(order Order, customer Customer) (Cancel
 		if customer.tier != Gold || !withinLimit {
 			return CancellationApproval{}, ErrCancellationNotAllowed
 		}
-		return newCancellationApproval(order), nil
 	default:
 		return CancellationApproval{}, ErrCancellationNotAllowed
 	}
-}
-
-// CancellationApproval 是领域服务的决策结果。
-// 字段不导出，应用层不能自行伪造一个有效批准。
-type CancellationApproval struct {
-	orderID    OrderID
-	customerID CustomerID
-	status     OrderStatus
-	total      Money
-}
-
-func newCancellationApproval(order Order) CancellationApproval {
-	return CancellationApproval{
-		orderID:    order.id,
-		customerID: order.customerID,
-		status:     order.status,
-		total:      order.total,
-	}
-}
-
-func (approval CancellationApproval) matches(order Order) bool {
-	return approval.orderID == order.id &&
-		approval.customerID == order.customerID &&
-		approval.status == order.status &&
-		approval.total == order.total
+	return order.cancellationSnapshot(), nil
 }

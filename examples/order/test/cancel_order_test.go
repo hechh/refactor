@@ -1,10 +1,12 @@
 package order_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 
+	"example.com/ddd/layering/application"
 	"example.com/ddd/layering/domain"
 )
 
@@ -153,8 +155,9 @@ func TestExecuteRejectsWithoutSavingOrPublishing(t *testing.T) {
 			cancel := newCancelCase(t)
 			testCase.prepare(t, cancel)
 
-			if _, err := cancel.execute(testCase.orderID); !errors.Is(err, testCase.wantErr) {
-				t.Fatalf("Execute() error = %v, want %v", err, testCase.wantErr)
+			rsp, err := cancel.execute(testCase.orderID)
+			if !errors.Is(err, testCase.wantErr) || rsp != (application.CancelOrderRsp{}) {
+				t.Fatalf("拒绝响应 = %+v，错误 = %v；预期空响应和错误 %v", rsp, err, testCase.wantErr)
 			}
 			if cancel.orders.saveCalls != 0 {
 				t.Fatalf("订单写库次数 = %d, want 0", cancel.orders.saveCalls)
@@ -163,8 +166,10 @@ func TestExecuteRejectsWithoutSavingOrPublishing(t *testing.T) {
 				t.Fatalf("发布事件次数 = %d, want 0", cancel.publisher.calls)
 			}
 			if testCase.wantStatus == "" {
-				if _, ok := cancel.orders.orders[testCase.orderID]; ok {
-					t.Fatalf("订单 %q 不应存在于仓储中", testCase.orderID)
+				if id, err := domain.NewOrderID(testCase.orderID); err == nil {
+					if _, err := cancel.orders.Get(context.Background(), id); !errors.Is(err, domain.ErrOrderNotFound) {
+						t.Fatalf("读取不存在的订单 %q 返回错误 %v，预期 %v", id, err, domain.ErrOrderNotFound)
+					}
 				}
 				return
 			}
@@ -175,18 +180,42 @@ func TestExecuteRejectsWithoutSavingOrPublishing(t *testing.T) {
 	}
 }
 
-// TestExecuteDoesNotPublishWhenSaveFails 验证写库失败时不发布事件，避免出现幽灵事件。
-func TestExecuteDoesNotPublishWhenSaveFails(t *testing.T) {
-	cancel := newCancelCase(t)
-	cancel.putCustomer(mustCustomer(t, "customer-1", domain.Standard))
-	cancel.putOrder(mustOrder(t, "order-1", "customer-1", 8_000, testCurrency, false))
-	saveErr := errors.New("仓储不可用")
-	cancel.orders.saveErr = saveErr
+// TestExecuteFailureSideEffects 验证保存失败和发布失败时各自的状态及副作用边界。
+func TestExecuteFailureSideEffects(t *testing.T) {
+	failure := errors.New("依赖不可用")
+	for _, testCase := range []struct {
+		name       string
+		saveErr    error
+		publishErr error
+		wantStatus domain.OrderStatus
+		wantTrace  string
+	}{
+		{"保存失败不发布", failure, nil, domain.Pending, "save"},
+		{"发布失败不回滚也不补发", nil, failure, domain.Cancelled, "save,publish"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			cancel := newCancelCase(t)
+			cancel.putCustomer(mustCustomer(t, "customer-1", domain.Standard))
+			cancel.putOrder(mustOrder(t, "order-1", "customer-1", 8_000, testCurrency, false))
+			cancel.orders.saveErr = testCase.saveErr
+			cancel.publisher.publishErr = testCase.publishErr
 
-	if _, err := cancel.execute("order-1"); !errors.Is(err, saveErr) {
-		t.Fatalf("Execute() error = %v, want %v", err, saveErr)
-	}
-	if cancel.publisher.calls != 0 {
-		t.Fatalf("发布事件次数 = %d, want 0", cancel.publisher.calls)
+			rsp, err := cancel.execute("order-1")
+			if !errors.Is(err, failure) || rsp != (application.CancelOrderRsp{}) {
+				t.Fatalf("失败响应 = %+v，错误 = %v；预期空响应和错误 %v", rsp, err, failure)
+			}
+			if got := cancel.storedOrder("order-1").Status(); got != testCase.wantStatus {
+				t.Fatalf("订单状态 = %q，预期 %q", got, testCase.wantStatus)
+			}
+			if testCase.publishErr != nil {
+				cancel.publisher.publishErr = nil
+				if _, err := cancel.execute("order-1"); !errors.Is(err, domain.ErrCancellationNotAllowed) {
+					t.Fatalf("再次取消返回错误 %v，预期 %v", err, domain.ErrCancellationNotAllowed)
+				}
+			}
+			if got := strings.Join(cancel.trace, ","); got != testCase.wantTrace || len(cancel.publisher.events) != 0 {
+				t.Fatalf("调用顺序 = %q，发布成功的事件数 = %d；预期 %q 和 0", got, len(cancel.publisher.events), testCase.wantTrace)
+			}
+		})
 	}
 }
