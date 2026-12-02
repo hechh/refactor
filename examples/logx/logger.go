@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,16 +37,9 @@ type Logger struct {
 var recordBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
 func New(cfg Config) (*Logger, error) {
-	applyDefaults(&cfg)
-	level, err := parseLevel(cfg.Level)
+	cfg, level, err := resolveConfig(cfg)
 	if err != nil {
 		return nil, err
-	}
-	if cfg.RollInterval != "date" && cfg.RollInterval != "hour" {
-		return nil, fmt.Errorf("invalid log roll interval %q", cfg.RollInterval)
-	}
-	if cfg.Format != "text" && cfg.Format != "json" {
-		return nil, fmt.Errorf("invalid log format %q", cfg.Format)
 	}
 	if err := os.MkdirAll(cfg.Dir, 0755); err != nil {
 		return nil, fmt.Errorf("create log directory: %w", err)
@@ -194,52 +186,5 @@ func (l *Logger) reportDropped() {
 	l.sink.droppedPending = 0
 	if !l.sink.reportDropped(count) {
 		l.droppedPending.Add(count)
-	}
-}
-
-func applyDefaults(cfg *Config) {
-	if cfg.Level == "" {
-		cfg.Level = "info"
-	}
-	if cfg.Dir == "" {
-		cfg.Dir = "logs"
-	}
-	if cfg.Filename == "" {
-		cfg.Filename = "service.log"
-	}
-	if cfg.MaxSizeMB <= 0 {
-		cfg.MaxSizeMB = DefaultMaxSizeMB
-	}
-	if cfg.QueueSize <= 0 {
-		cfg.QueueSize = DefaultQueueSize
-	}
-	if cfg.FlushInterval <= 0 {
-		cfg.FlushInterval = DefaultFlushInterval
-	}
-	if cfg.FlushBatch <= 0 {
-		cfg.FlushBatch = DefaultFlushBatch
-	}
-	if cfg.RollInterval == "" {
-		cfg.RollInterval = "date"
-	}
-	if cfg.Format == "" {
-		cfg.Format = "text"
-	}
-}
-
-func parseLevel(raw string) (slog.Level, error) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "debug":
-		return slog.LevelDebug, nil
-	case "info":
-		return slog.LevelInfo, nil
-	case "warn", "warning":
-		return slog.LevelWarn, nil
-	case "error", "err":
-		return slog.LevelError, nil
-	case "fatal":
-		return LevelFatal, nil
-	default:
-		return slog.LevelInfo, fmt.Errorf("invalid log level %q", raw)
 	}
 }
