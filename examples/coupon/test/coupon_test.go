@@ -46,6 +46,17 @@ func TestNewCouponRejectsFaceValueAboveThreshold(t *testing.T) {
 	}
 }
 
+// TestNewCouponRejectsCurrencyMismatch 验证面额币种与门槛币种不一致的券不可创建，且不产生可用券。
+func TestNewCouponRejectsCurrencyMismatch(t *testing.T) {
+	coupon, err := domain.NewCoupon("coupon-1", mustMoney(t, thresholdCents, testCurrency), mustMoney(t, 500, "USD"), expiresAt())
+	if !errors.Is(err, domain.ErrInvalidCoupon) {
+		t.Fatalf("NewCoupon(币种不一致) error = %v, want %v", err, domain.ErrInvalidCoupon)
+	}
+	if coupon != (domain.Coupon{}) {
+		t.Fatalf("NewCoupon(币种不一致) coupon = %+v, want zero Coupon", coupon)
+	}
+}
+
 // TestNewCouponAcceptsFaceValueWithinThreshold 验证面额等于门槛（边界）或小于门槛时可创建，且初始未使用。
 func TestNewCouponAcceptsFaceValueWithinThreshold(t *testing.T) {
 	cases := []struct {
