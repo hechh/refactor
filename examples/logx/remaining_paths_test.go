@@ -588,6 +588,7 @@ func TestLogxRotationAcrossPeriods(t *testing.T) {
 		{"hour", "hour", "2026123115", "2026123116", 31, 15, false},
 		{"year", "date", "20261231", "20270101", 31, 23, false},
 		{"empty_period", "hour", "2026123115", "2026123116", 31, 15, true},
+		{"empty_period_day", "date", "20261231", "20270101", 31, 23, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			zone := time.FixedZone("UTC+8", 8*60*60)
@@ -627,7 +628,11 @@ func TestLogxRotationAcrossPeriods(t *testing.T) {
 				if err != nil || len(entries) != 1 {
 					t.Fatalf("空活动文件在切期时生成了归档：%v，%v", entries, err)
 				}
-				now = now.Add(time.Hour)
+				if tc.interval == "date" {
+					now = now.AddDate(0, 0, 1)
+				} else {
+					now = now.Add(time.Hour)
+				}
 				s.write(record{data: []byte("next")})
 				read("service_"+tc.newPeriod+"_0.log", "new")
 				read("service.log", "next")
