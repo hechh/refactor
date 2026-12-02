@@ -13,6 +13,7 @@
 ## 契约验证清单
 
 <!-- 参考信息，不参与任务进度追踪（apply 只解析复选框）。逐项登记本次改动影响的关键契约；
+     场景枚举与用例设计见 .agents/rules/test-standards.md，状态判定见 .agents/rules/acceptance-standards.md。
      没有真实执行记录或缺少环境的项，在 proposal/验收报告中标为「未验证」。 -->
 
 | 契约 | 场景 | 预期结果 | 禁止的副作用 | 用例 | 执行环境 |
