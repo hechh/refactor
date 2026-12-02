@@ -9,7 +9,8 @@ AGENTS.md                       触发条件与硬约束（每个会话自动注
 .agents/rules/
   code-standards.md             注释语言、Go 测试文件位置
   domain-driven-design.md       规则归属、依赖方向、一致性、边界四问
-  test-acceptance.md            场景枚举、边界清单、集成与单元用例、报告格式
+  test-standards.md             场景枚举、边界清单、集成与并发、单元与基准
+  acceptance-standards.md       契约清单、状态判定、报告模板
 openspec/
   config.yaml                   schema: ddd-gates
   schemas/ddd-gates/            proposal / tasks 的固定章节模板
@@ -26,7 +27,7 @@ flowchart LR
     C -- 是 --> D["读 .agents/rules/ 对应文件"]
     C -- 否 --> E["直接实现"]
     D --> E
-    E --> F["按 test-acceptance 自检"]
+    E --> F["按测试与验收规范自检"]
     F --> G["回复里给结论与证据"]
 ```
 
@@ -60,7 +61,7 @@ sequenceDiagram
 ## 场景二：直接执行
 
 1. 把需求发给 DSH；
-2. 代理按 AGENTS.md 的触发条件读规范、实现，收尾按 `test-acceptance.md` 自检；
+2. 代理按 AGENTS.md 的触发条件读规范、实现，收尾按测试与验收规范自检；
 3. 回复里给出边界四问的结论与契约证据。
 
 需要留痕时（跨会话、他人 review、事后追溯），把结论写进 commit message 或 `changes/<日期>-<名称>.md`，不是每次都要写。
