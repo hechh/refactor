@@ -134,20 +134,30 @@ go run ./tools/rulescheck/cmd/rulescheck -root .
 
 检查器命令的项目权威是 `openspec/config.yaml`；`schema.yaml` 只在验收任务里引用它，不重复写死命令。
 
-### 6.2 仍未实施
+### 6.2 后续修复（本轮）
 
-1. **归档门禁自动化**：OpenSpec 没有钩子，检查器目前由流程要求调用（apply/archive 指令与 AGENTS.md），不是 CLI 强制；要强制需要 CI 或提交钩子。
-2. **logx 的 Windows 运行期失败**：3 个测试因文件句柄未释放失败，属基线问题，与规范无关，单独变更处理。
-3. **coupon / reservation 示例的延期项**：在各自分支上，需单独变更。
-4. **判断型规则**：唯一裁决、事务边界、简洁等仍由评审与验收报告负责，检查器不覆盖。
-5. **README/Example**：两个示例仍缺可直接运行的入口。
+| 问题 | 处理 |
+| :--- | :--- |
+| logx 的 Windows 文件锁失败 | **已修**：`compressFile` 先关闭源文件再删除；`missing source` 用例在删除前关闭句柄。全仓 `go test ./...` 通过 |
+| 无强制门禁 | **已加**：`.githooks/pre-commit` 运行规则检查器与 `openspec validate --changes --strict`，并设置 `core.hooksPath=.githooks` |
+| 历史变更未归档 | `split-logx-rollingfile` 已归档 |
+| 实验分支未合并 | `case/coupon-discount`、`case/reservation-inline` 已合并入 main，模块测试与主规格校验通过 |
+| 文档链接失效 | 改为 `git show <branch>:<path>` 形式；工作区记录已 prune |
+
+### 6.3 仍未解决
+
+1. **断言质量**：检查器只判结构；拒绝用例是否断言状态仍由评审负责（token 案例已证明评审能抓到）。不引入「拒绝测试必须有两个断言」之类的启发式规则，避免虚假合规。
+2. **`openspec validate` 的盲区**：不校验 proposal/design/tasks 内容，属平台限制；检查器只补 tasks 结构。
+3. **无远程 CI**：pre-commit 可用 `--no-verify` 绕过，且只在本机生效。
+4. **示例的延期 minor**：coupon 的数值上界与不适用依据、reservation 的零值 `Schedule`、空白标识、优先级用例等尚未逐项修复。
+5. **README/Example**：示例仍缺可直接运行的入口。
 
 ## 7. 产物与处置
 
-- 分支 `case/reservation-inline`（头提交 `f462778`）；工作区已移除。
-- 归档的 tasks.md 与主规格在该分支内，可用 `git show case/reservation-inline:openspec/changes/archive/2026-12-03-add-reservation-example/tasks.md` 与 `git show case/reservation-inline:openspec/specs/room-booking/spec.md` 查看。
+- 分支 `case/reservation-inline`（头提交 `f462778`）已合并入 `main`；工作区已移除。
+- 归档的 tasks.md 与主规格现在也在 `main` 的 `openspec/changes/archive/` 与 `openspec/specs/` 下，可直接查看。
 - 过程记录未提交（git-ignored），已随工作区移除；其中的 Rulings 与延期项已汇总在本文第 4–5 节。
-- 保留则直接 merge `case/reservation-inline`；不保留则 `git branch -D case/reservation-inline`。
+- 如需保留分支历史可直接保留；不需要时 `git branch -d case/reservation-inline`。
 
 ## 附录 A：此前对 OpenSpec 校验行为的实测
 
