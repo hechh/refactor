@@ -1,32 +1,22 @@
 schema: ddd-gates
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  本项目所有代码与测试必须遵守 .agents/rules/ 下的规范；该目录是规则条文的唯一权威。
+  AGENTS.md 与 OpenSpec 的 schema、模板只提供触发条件与制品结构，不复制规则正文。
+  验收前必须运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`，退出码必须为 0；
+  检查器只覆盖可机械判定的子集，判断型规则仍由评审与验收报告负责。
+  规范的「已读」只在同一会话内可复用；跨会话或上下文压缩后必须重读。
+  Superpowers 的 bash 助手需要 Git for Windows 的 bash（本机为 C:\Program Files\Git\bin\bash.exe）；
+  系统 PATH 上的 `bash` 指向 WSL 桩时不可用。
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
-
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - 每个任务开始前核对任务简报列出的规范文件在本会话内已读；未读或不确定时先读。
+      - 拒绝路径必须同时断言错误与状态或副作用未变。
+      - 勾选验收核对任务前运行规则检查器，退出码非零时不得勾选。
+  archive:
+    guidance:
+      - 归档前运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`，退出码必须为 0。
+      - 确认 tasks.md 的契约验证清单每行都有实测证据，且验收报告整体结论为「通过」。
+      - 检查器与 validate 通过不等于规范全部合规；判断型规则以验收报告与评审结论为准。
