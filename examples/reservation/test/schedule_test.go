@@ -113,6 +113,9 @@ func TestBookRejectsDuplicateID(t *testing.T) {
 	if err := schedule.Book("booking-1", second, base().Add(-time.Hour)); !errors.Is(err, domain.ErrDuplicateBookingID) {
 		t.Fatalf("Book(duplicate id) error = %v, want %v", err, domain.ErrDuplicateBookingID)
 	}
+	if status, ok := schedule.Status("booking-1"); !ok || status != domain.Active {
+		t.Fatalf("Status(booking-1) = %q, %v; want %q, true after rejected duplicate", status, ok, domain.Active)
+	}
 }
 
 // TestCancelledBookingDoesNotBlockSlot 验证取消后的时段可以重新预订。
@@ -139,6 +142,7 @@ func TestCancelWindowBoundary(t *testing.T) {
 	}{
 		{name: "恰好提前两小时允许", now: base().Add(-2 * time.Hour), wantErr: nil},
 		{name: "晚一纳秒拒绝", now: base().Add(-2*time.Hour + time.Nanosecond), wantErr: domain.ErrCancellationWindowClosed},
+		{name: "已开始拒绝", now: base().Add(time.Minute), wantErr: domain.ErrCancellationWindowClosed},
 	}
 
 	for _, testCase := range cases {
