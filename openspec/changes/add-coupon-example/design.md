@@ -18,12 +18,13 @@
 
 ## 设计决策
 
-- **聚合裁决：** `Coupon.Redeem(orderAmount, now)` 是唯一裁决点，按「已使用 → 过期 → 币种 → 门槛」顺序检查；拒绝时先返回错误、不修改状态。考虑过拆出 `DiscountPolicy` 领域服务，但规则不跨聚合，拆出会产生只转发判断的空壳层，故不采用。
-- **值对象：** `Money` 封装「分 + 币种」，比较与相减仅允许同币种，不使用浮点。
+- **聚合裁决：** `(*Coupon).Redeem(orderAmount, now)` 是唯一裁决点，按「已使用 → 过期 → 币种 → 门槛」顺序检查；拒绝时先返回错误、不修改状态。核销会改变 `used`，因此接收者必须是指针。考虑过拆出 `DiscountPolicy` 领域服务，但规则不跨聚合，拆出会产生只转发判断的空壳层，故不采用。
+- **值对象：** `Money` 封装「分 + 币种」，比较与相减仅允许同币种，不使用浮点。币种在存储前去除首尾空白，空或仅空白拒绝，因此 `" CNY "` 与 `"CNY"` 视为同一币种，避免核销时的字符串比较把同一币种判成不同。
+- **聚合身份：** 示例不依赖券身份做任何判定，故 `Coupon` 不保存 `id`，避免不可观测的死状态；需要身份时由调用方另行持有。
 - **券币种：** 券的币种取门槛币种；`NewCoupon` 拒绝门槛与面额币种不一致（配置错误，返回 `ErrInvalidCoupon`），核销时要求订单金额与门槛币种一致，避免不可比的两个币种被静默比较。
 - **有效期：** 取半开区间 `[创建, expiresAt)`；`now` 等于到期时刻即拒绝，避免边界歧义。
 - **结果对象：** 核销成功返回 `Redeemed{Discount, Payable}`，应付金额在聚合内计算，调用方不得自行推导。
-- **公开 API：** `NewMoney(cents int64, currency string) (Money, error)`、`NewCoupon(id string, threshold, faceValue Money, expiresAt time.Time) (Coupon, error)`、`(Coupon) Redeem(orderAmount Money, now time.Time) (Redeemed, error)`、`(Coupon) Used() bool`、`(Money) Cents() int64`、`(Money) Currency() string`；错误变量 `ErrInvalidMoney`、`ErrInvalidCoupon`、`ErrCouponExpired`、`ErrCouponAlreadyUsed`、`ErrCurrencyMismatch`、`ErrOrderBelowThreshold`。
+- **公开 API：** `NewMoney(cents int64, currency string) (Money, error)`、`NewCoupon(threshold, faceValue Money, expiresAt time.Time) (Coupon, error)`、`(*Coupon) Redeem(orderAmount Money, now time.Time) (Redeemed, error)`、`(Coupon) Used() bool`、`(Money) Cents() int64`、`(Money) Currency() string`；错误变量 `ErrInvalidMoney`、`ErrInvalidCoupon`、`ErrCouponExpired`、`ErrCouponAlreadyUsed`、`ErrCurrencyMismatch`、`ErrOrderBelowThreshold`。
 - **测试落位：** 本示例的黑盒用例属于模块级测试，按项目代码规范的默认规则集中放置。
 
 ## 风险与权衡
