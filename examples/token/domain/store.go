@@ -51,3 +51,21 @@ func (store *Store) Issue(id string, ttl time.Duration, now time.Time) error {
 	store.tokens[id] = record{expiresAt: now.Add(ttl)}
 	return nil
 }
+
+// Verify 校验令牌：按顺序拒绝不存在、已过期与已使用的令牌；成功时标记为已使用。
+func (store *Store) Verify(id string, now time.Time) error {
+	current, exists := store.tokens[id]
+	if !exists {
+		return ErrTokenNotFound
+	}
+	if !now.Before(current.expiresAt) {
+		return ErrTokenExpired
+	}
+	if current.used {
+		return ErrTokenAlreadyUsed
+	}
+
+	current.used = true
+	store.tokens[id] = current
+	return nil
+}
