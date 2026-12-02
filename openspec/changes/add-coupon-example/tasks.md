@@ -21,8 +21,8 @@
 **执行约束：** 每条业务规则只保留一处权威实现，不得擅自改变事务边界或失败语义。默认用进程内单元测试或测试替身验证；真实组件集成测试仅在用户明确要求时执行。缺少证据的必测项记为「未验证」；纯文档任务仅检查内容、链接与格式。
 **上下文与交接：** 输入为本变更的 proposal.md、design.md、specs/coupon-discount/spec.md 与 Task 1 产物；从项目根目录的 `examples/coupon` 执行命令；回填本任务文档的契约验证清单。已掌握且未变的输入可复用，执行前仅补读缺失或更新的相关内容。
 
-- [ ] 2.1 实现 `Coupon.Redeem` 与 `Redeemed`，按规格顺序裁决已使用、过期、币种与门槛；在 `examples/coupon/test/` 增加允许、每个拒绝原因、边界与重复使用用例；从 `examples/coupon` 运行 `go test ./...` 通过。
-- [ ] 2.2 运行 `go vet ./...` 与 `go test -count=1 ./...`；核对每个拒绝用例同时断言券未使用，且未引入第二处裁决。
+- [x] 2.1 实现 `Coupon.Redeem` 与 `Redeemed`，按规格顺序裁决已使用、过期、币种与门槛；在 `examples/coupon/test/` 增加允许、每个拒绝原因、边界与重复使用用例；从 `examples/coupon` 运行 `go test ./...` 通过。
+- [x] 2.2 运行 `go vet ./...` 与 `go test -count=1 ./...`；核对每个拒绝用例同时断言券未使用，且未引入第二处裁决。
 
 ## 3. 验收核对
 
@@ -39,11 +39,11 @@
 
 | 契约 | 场景 | 预期结果 | 禁止的副作用 | 用例 | 执行环境 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 门槛核销 | 金额达到门槛、恰好等于门槛、低于门槛 | 达标与相等时返回应付与优惠金额；低于门槛返回门槛不足错误 | 拒绝时不返回核销结果，券保持未使用 | 2.1；`test/` 下对应用例 | 计划：`go test ./...`（在 `examples/coupon`）；实测：待填 |
-| 有效期 | 到期前、等于到期时刻 | 到期前继续判定；等于到期时刻返回已过期错误 | 拒绝时券保持未使用 | 2.1；`test/` 下对应用例 | 计划：`go test ./...`；实测：待填 |
-| 单次使用 | 首次核销、重复核销 | 首次成功并置为已使用；重复返回重复使用错误 | 重复核销不返回应付与优惠金额，状态不变 | 2.1；`test/` 下对应用例 | 计划：`go test ./...`；实测：待填 |
-| 面额与币种 | 面额不大于零、面额超过门槛、门槛与面额币种不一致、订单币种不一致 | 构造返回配置无效错误；核销返回币种不一致错误 | 拒绝创建时不产生可用券；拒绝核销时券保持未使用 | 1.1、2.1；`test/` 下对应用例 | 计划：`go test ./...`；实测（Task 1 构造部分，含门槛/面额币种不一致）：2026-12-02 Windows、go1.27.0，`go test -count=1 ./...` 通过；核销币种待 Task 2 |
-| 模块与公开 API | 独立模块解析、公开符号与设计一致、无第三方依赖 | 模块可测试；签名与设计一致；依赖仅标准库 | 不扩大公开面，不引用其他示例 | 1.2；`go doc -all ./domain`、`go list -m all` | 计划：`go doc`/`go list`；实测：2026-12-02 Windows、go1.27.0，`go doc -all ./domain` 公开符号与 design.md 的 Task 1 子集一致（`Redeem`/`Redeemed` 待 Task 2），`go list -m all` 仅输出 `example.com/coupon` |
+| 门槛核销 | 金额达到门槛、恰好等于门槛、低于门槛 | 达标与相等时返回应付与优惠金额；低于门槛返回门槛不足错误 | 拒绝时不返回核销结果，券保持未使用 | 2.1；`test/redemption_test.go` 的 `TestRedeemReturnsDiscountAndPayable`、`TestRedeemRejectsOrderBelowThreshold` | 实测：2026-12-03 Windows/amd64、go1.27.0，在 `examples/coupon` 执行 `go test -count=1 ./...` 通过（`ok example.com/coupon/test`）；`go vet ./...` 退出码 0 |
+| 有效期 | 到期前、等于到期时刻 | 到期前继续判定；等于到期时刻返回已过期错误 | 拒绝时券保持未使用 | 2.1；`test/redemption_test.go` 的 `TestRedeemAcceptsOneNanosecondBeforeExpiry`、`TestRedeemRejectsExpiredCoupon` | 实测：2026-12-03 Windows/amd64、go1.27.0，`go test -count=1 ./...` 通过；半开区间边界（到期前一纳秒、恰好到期、到期后 1 秒）均有断言 |
+| 单次使用 | 首次核销、重复核销 | 首次成功并置为已使用；重复返回重复使用错误 | 重复核销不返回应付与优惠金额，状态不变 | 2.1；`test/redemption_test.go` 的 `TestRedeemRejectsSecondUse`、`TestRedeemChecksRejectionReasonsInSpecifiedOrder` | 实测：2026-12-03 Windows/amd64、go1.27.0，`go test -count=1 ./...` 通过；重复核销用例同时断言零值结果与券仍为已使用 |
+| 面额与币种 | 面额不大于零、面额超过门槛、门槛与面额币种不一致、订单币种不一致 | 构造返回配置无效错误；核销返回币种不一致错误 | 拒绝创建时不产生可用券；拒绝核销时券保持未使用 | 1.1、2.1；`test/coupon_test.go` 构造用例与 `test/redemption_test.go` 的 `TestRedeemRejectsCurrencyMismatch` | 实测：2026-12-03 Windows/amd64、go1.27.0，`go test -count=1 ./...` 通过；构造拒绝（面额为零、面额超过门槛一分、门槛/面额币种不一致）与核销币种拒绝均有用例 |
+| 模块与公开 API | 独立模块解析、公开符号与设计一致、无第三方依赖 | 模块可测试；签名与设计一致；依赖仅标准库 | 不扩大公开面，不引用其他示例 | 1.2；`go doc -all ./domain`、`go list -m all` | 实测：2026-12-03 Windows/amd64、go1.27.0，`go doc -all ./domain` 公开符号与 design.md 一致（含 `Redeem`/`Redeemed` 与四个核销错误），`go list -m all` 仅输出 `example.com/coupon` |
 
 ## 验收证据报告
 
