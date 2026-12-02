@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"sync"
-	"time"
 )
 
 const LevelFatal = slog.LevelError + 4
@@ -68,7 +67,7 @@ func New(cfg Config) (*Logger, error) {
 			},
 		},
 	})}
-	go logger.run()
+	go sink.run(logger.a, logger.done)
 	return logger, nil
 }
 
@@ -105,36 +104,5 @@ func (l *Logger) Shutdown(ctx context.Context) error {
 		return l.sink.err()
 	case <-ctx.Done():
 		return ctx.Err()
-	}
-}
-
-func (l *Logger) run() {
-	defer close(l.done)
-	ticker := time.NewTicker(l.sink.flushInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case item, ok := <-l.a.records():
-			if !ok {
-				l.sink.flush()
-				l.reportDropped()
-				l.sink.close()
-				return
-			}
-			l.a.signalSpace()
-			l.sink.write(item)
-		case <-ticker.C:
-			l.sink.rotateIfNeeded()
-			l.reportDropped()
-			l.sink.flush()
-		}
-	}
-}
-
-func (l *Logger) reportDropped() {
-	count := l.a.takePending() + l.sink.droppedPending
-	l.sink.droppedPending = 0
-	if !l.sink.reportDropped(count) {
-		l.a.restorePending(count)
 	}
 }

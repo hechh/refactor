@@ -1,3 +1,4 @@
+// 同包测试用于控制未导出的写入错误与恢复条件。
 package logx
 
 import (
@@ -44,9 +45,9 @@ func TestPersistentWriteFailureIsBoundedAndRecovers(t *testing.T) {
 	if s.buffer.Len() != maxBufferedBytes || l.Dropped() != 20 || l.WriteFailures() != 1 {
 		t.Fatalf("buffer=%d drops=%d failures=%d", s.buffer.Len(), l.Dropped(), l.WriteFailures())
 	}
-	l.reportDropped()
-	l.reportDropped()
-	if l.Dropped() != 20 || l.a.pending.Load() != 20 {
+	s.reportPendingDrops(l.a)
+	s.reportPendingDrops(l.a)
+	if l.Dropped() != 20 || s.droppedPending != 20 || l.a.pending.Load() != 0 {
 		t.Fatal("failed warning lost or inflated pending drop count")
 	}
 	if err := os.Remove(dir); err != nil {
@@ -64,9 +65,9 @@ func TestPersistentWriteFailureIsBoundedAndRecovers(t *testing.T) {
 	if err != nil || len(data) != maxBufferedBytes+len("recovered\n") || !bytes.HasSuffix(data, []byte("recovered\n")) {
 		t.Fatal("retained records or recovery record lost", err)
 	}
-	l.reportDropped()
+	s.reportPendingDrops(l.a)
 	data, err = os.ReadFile(f.path)
-	if err != nil || !bytes.Contains(data, []byte("log records dropped count=20")) {
+	if err != nil || bytes.Count(data, []byte("log records dropped count=20")) != 1 {
 		t.Fatal("disk overflow not reported", err)
 	}
 }

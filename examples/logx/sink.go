@@ -240,6 +240,8 @@ func compressFile(path string) error {
 }
 
 type logSink struct {
+	now            func() time.Time
+	writeFile      func([]byte) (int, error)
 	file           *rollingFile
 	buffer         bytes.Buffer
 	console        io.Writer
@@ -260,6 +262,8 @@ type logSink struct {
 
 func newLogSink(cfg Config, file *rollingFile) (*logSink, error) {
 	sink := &logSink{
+		now:           time.Now,
+		writeFile:     file.Write,
 		file:          file,
 		format:        cfg.Format,
 		flushInterval: cfg.FlushInterval,
@@ -285,8 +289,8 @@ func (s *logSink) write(item record) {
 			s.recordError(err)
 		}
 	}
-	// Keep already buffered records; a failed disk must not exhaust process memory.
-	if len(item.data) > maxBufferedBytes-s.buffer.Len() && !time.Now().Before(s.retryAfter) {
+	// 保留已缓冲的记录，避免文件持续写入失败时耗尽内存。
+	if len(item.data) > maxBufferedBytes-s.buffer.Len() && !s.now().Before(s.retryAfter) {
 		s.flush()
 	}
 	if len(item.data) > maxBufferedBytes-s.buffer.Len() {
@@ -296,7 +300,7 @@ func (s *logSink) write(item record) {
 	}
 	_, _ = s.buffer.Write(item.data)
 	s.pending++
-	if (item.level >= slog.LevelError || s.pending >= s.flushBatch) && !time.Now().Before(s.retryAfter) {
+	if (item.level >= slog.LevelError || s.pending >= s.flushBatch) && !s.now().Before(s.retryAfter) {
 		s.flush()
 	}
 }
@@ -306,13 +310,13 @@ func (s *logSink) reportDropped(count uint64) bool {
 		return true
 	}
 	line := []byte(fmt.Sprintf("[%s][WARN ] log records dropped count=%d\n",
-		time.Now().Local().Format("2006-01-02 15:04:05"), count))
+		s.now().Local().Format("2006-01-02 15:04:05"), count))
 	if s.format == "json" {
 		line = []byte(fmt.Sprintf("{\"time\":%q,\"level\":\"WARN\",\"msg\":\"log records dropped\",\"count\":%d}\n",
-			time.Now().Format(time.RFC3339Nano), count))
+			s.now().Format(time.RFC3339Nano), count))
 	}
 	if len(line) > maxBufferedBytes-s.buffer.Len() {
-		if time.Now().Before(s.retryAfter) {
+		if s.now().Before(s.retryAfter) {
 			return false
 		}
 		s.flush()
@@ -325,10 +329,10 @@ func (s *logSink) reportDropped(count uint64) bool {
 }
 
 func (s *logSink) rotateIfNeeded() {
-	if time.Now().Before(s.retryAfter) {
+	if s.now().Before(s.retryAfter) {
 		return
 	}
-	nowPeriod := periodKey(time.Now(), s.rollInterval)
+	nowPeriod := periodKey(s.now(), s.rollInterval)
 	if nowPeriod == s.period && !s.file.needsSizeRotation(int64(s.buffer.Len())) {
 		return
 	}
@@ -357,18 +361,18 @@ func (s *logSink) flush() {
 	hadData := s.buffer.Len() > 0
 	for s.buffer.Len() > 0 {
 		data := s.buffer.Bytes()
-		n, err := s.file.Write(data)
+		n, err := s.writeFile(data)
 		if n > 0 {
 			s.buffer.Next(n)
 		}
 		if err != nil {
 			s.recordWriteError(err)
-			s.retryAfter = time.Now().Add(s.flushInterval)
+			s.retryAfter = s.now().Add(s.flushInterval)
 			return
 		}
 		if n == 0 {
 			s.recordWriteError(io.ErrShortWrite)
-			s.retryAfter = time.Now().Add(s.flushInterval)
+			s.retryAfter = s.now().Add(s.flushInterval)
 			return
 		}
 	}
@@ -415,4 +419,45 @@ func periodKey(t time.Time, interval string) string {
 		return t.Format("2006010215")
 	}
 	return t.Format("20060102")
+}
+
+func (s *logSink) run(a *admission, done chan<- struct{}) {
+	defer close(done)
+	ticker := time.NewTicker(s.flushInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case item, ok := <-a.records():
+			if !ok {
+				s.flush()
+				s.reportPendingDrops(a)
+				s.close()
+				return
+			}
+			a.signalSpace()
+			s.write(item)
+		case <-ticker.C:
+			s.tick(a)
+		}
+	}
+}
+
+func (s *logSink) tick(a *admission) {
+	s.rotateIfNeeded()
+	if s.now().Before(s.retryAfter) {
+		return
+	}
+	s.reportPendingDrops(a)
+	if !s.now().Before(s.retryAfter) {
+		s.flush()
+	}
+}
+
+func (s *logSink) reportPendingDrops(a *admission) {
+	admissionDrops := a.takePending()
+	if s.reportDropped(admissionDrops + s.droppedPending) {
+		s.droppedPending = 0
+	} else {
+		a.restorePending(admissionDrops)
+	}
 }

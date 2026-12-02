@@ -83,6 +83,68 @@ func TestLogxShutdown(t *testing.T) {
 	})
 }
 
+func TestLogxWriterRecovery(t *testing.T) {
+	injected := errors.New("注入写入错误")
+	for _, name := range []string{"tick_during_backoff", "zero_progress", "close_failure"} {
+		t.Run(name, func(t *testing.T) {
+			cfg, _, err := resolveConfig(Config{Dir: t.TempDir()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, err := newRollingFile(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = file.Close() })
+			s, err := newLogSink(cfg, file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			s.now = func() time.Time { return now }
+			var got bytes.Buffer
+			attempts := 0
+			s.writeFile = func(p []byte) (int, error) {
+				attempts++
+				switch {
+				case name == "zero_progress":
+					return 0, nil
+				case name == "close_failure":
+					return 0, injected
+				case attempts == 1:
+					got.Write(p[:1])
+					return 1, injected
+				default:
+					return got.Write(p)
+				}
+			}
+			s.write(record{level: slog.LevelError, data: []byte("abc")})
+			switch name {
+			case "zero_progress":
+				if attempts != 1 || !errors.Is(s.err(), io.ErrShortWrite) || s.buffer.String() != "abc" {
+					t.Fatalf("零字节写入处理异常：attempts=%d，err=%v，buffer=%q", attempts, s.err(), s.buffer.String())
+				}
+			case "close_failure":
+				s.close()
+				if attempts != 2 || !errors.Is(s.err(), injected) || s.buffer.String() != "abc" {
+					t.Fatalf("关闭持续写入失败的结果异常：attempts=%d，err=%v，buffer=%q", attempts, s.err(), s.buffer.String())
+				}
+			default:
+				a := newAdmission(1, nil, nil)
+				s.tick(a)
+				if attempts != 1 || s.buffer.String() != "bc" {
+					t.Fatalf("退避期间发生了写入：attempts=%d，buffer=%q", attempts, s.buffer.String())
+				}
+				now = now.Add(cfg.FlushInterval)
+				s.tick(a)
+				if attempts != 2 || got.String() != "abc" || s.buffer.Len() != 0 || s.err() != nil {
+					t.Fatalf("恢复未从剩余字节继续：attempts=%d，got=%q，err=%v", attempts, got.String(), s.err())
+				}
+			}
+		})
+	}
+}
+
 type blockedLogWriter struct {
 	entered chan struct{}
 	release chan struct{}
