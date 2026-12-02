@@ -61,7 +61,8 @@ func (useCase *CancelOrder) Execute(ctx context.Context, req CancelOrderReq) (Ca
 	if err := useCase.orders.Save(ctx, order); err != nil {
 		return CancelOrderRsp{}, fmt.Errorf("保存订单: %w", err)
 	}
-	// 演示中保存和发布不在同一事务内：发布失败会返回错误，但订单仍为已取消。
+	// 演示简化：保存与发布不在同一事务内，发布失败只返回错误，订单仍为已取消且事件丢失。
+	// 生产环境的可靠投递（Outbox、幂等与补偿对账）见 .agents/rules/domain-driven-design.md 的领域事件规则。
 	if err := useCase.events.Publish(ctx, event); err != nil {
 		return CancelOrderRsp{}, fmt.Errorf("发布订单取消事件: %w", err)
 	}
