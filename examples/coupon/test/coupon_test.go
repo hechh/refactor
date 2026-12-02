@@ -32,7 +32,7 @@ func mustMoney(t *testing.T, cents int64, currency string) domain.Money {
 
 // TestNewCouponRejectsFaceValueNotPositive 验证面额为零的券不可创建（经由公开入口只能表达“不大于零”）。
 func TestNewCouponRejectsFaceValueNotPositive(t *testing.T) {
-	_, err := domain.NewCoupon("coupon-1", mustMoney(t, thresholdCents, testCurrency), mustMoney(t, 0, testCurrency), expiresAt())
+	_, err := domain.NewCoupon(mustMoney(t, thresholdCents, testCurrency), mustMoney(t, 0, testCurrency), expiresAt())
 	if !errors.Is(err, domain.ErrInvalidCoupon) {
 		t.Fatalf("NewCoupon(面额为零) error = %v, want %v", err, domain.ErrInvalidCoupon)
 	}
@@ -40,7 +40,7 @@ func TestNewCouponRejectsFaceValueNotPositive(t *testing.T) {
 
 // TestNewCouponRejectsFaceValueAboveThreshold 验证面额超过门槛一分即不可创建。
 func TestNewCouponRejectsFaceValueAboveThreshold(t *testing.T) {
-	_, err := domain.NewCoupon("coupon-1", mustMoney(t, thresholdCents, testCurrency), mustMoney(t, thresholdCents+1, testCurrency), expiresAt())
+	_, err := domain.NewCoupon(mustMoney(t, thresholdCents, testCurrency), mustMoney(t, thresholdCents+1, testCurrency), expiresAt())
 	if !errors.Is(err, domain.ErrInvalidCoupon) {
 		t.Fatalf("NewCoupon(面额超过门槛) error = %v, want %v", err, domain.ErrInvalidCoupon)
 	}
@@ -48,7 +48,7 @@ func TestNewCouponRejectsFaceValueAboveThreshold(t *testing.T) {
 
 // TestNewCouponRejectsCurrencyMismatch 验证面额币种与门槛币种不一致的券不可创建，且不产生可用券。
 func TestNewCouponRejectsCurrencyMismatch(t *testing.T) {
-	coupon, err := domain.NewCoupon("coupon-1", mustMoney(t, thresholdCents, testCurrency), mustMoney(t, 500, "USD"), expiresAt())
+	coupon, err := domain.NewCoupon(mustMoney(t, thresholdCents, testCurrency), mustMoney(t, 500, "USD"), expiresAt())
 	if !errors.Is(err, domain.ErrInvalidCoupon) {
 		t.Fatalf("NewCoupon(币种不一致) error = %v, want %v", err, domain.ErrInvalidCoupon)
 	}
@@ -69,7 +69,7 @@ func TestNewCouponAcceptsFaceValueWithinThreshold(t *testing.T) {
 
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			coupon, err := domain.NewCoupon("coupon-1", mustMoney(t, thresholdCents, testCurrency), mustMoney(t, testCase.faceValue, testCurrency), expiresAt())
+			coupon, err := domain.NewCoupon(mustMoney(t, thresholdCents, testCurrency), mustMoney(t, testCase.faceValue, testCurrency), expiresAt())
 			if err != nil {
 				t.Fatalf("NewCoupon(%d) error = %v, want nil", testCase.faceValue, err)
 			}
