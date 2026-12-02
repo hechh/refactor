@@ -1,3 +1,4 @@
+// 同包测试用于注入未导出的接收与文件故障。
 package logx
 
 import (
@@ -15,18 +16,18 @@ import (
 )
 
 func TestQueueOverflowCancellationAndClosed(t *testing.T) {
-	l := &Logger{queue: make(chan record, 1)}
-	l.queue <- record{}
-	if err := l.enqueue(t.Context(), slog.LevelInfo, []byte("drop")); err != nil || l.Dropped() != 1 {
+	l := &Logger{a: newAdmission(1, nil, nil)}
+	_ = l.a.enqueue(t.Context(), slog.LevelInfo, nil)
+	if err := l.a.enqueue(t.Context(), slog.LevelInfo, []byte("drop")); err != nil || l.Dropped() != 1 {
 		t.Fatal("low-level drop", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := l.enqueue(ctx, slog.LevelError, []byte("cancelled")); !errors.Is(err, context.Canceled) || l.Dropped() != 2 {
+	if err := l.a.enqueue(ctx, slog.LevelError, []byte("cancelled")); !errors.Is(err, context.Canceled) || l.Dropped() != 2 {
 		t.Fatal("cancelled error was not counted", err, l.Dropped())
 	}
-	l.closed = true
-	if err := l.enqueue(t.Context(), slog.LevelInfo, nil); err == nil {
+	l.a.stop()
+	if err := l.a.enqueue(t.Context(), slog.LevelInfo, nil); err == nil {
 		t.Fatal("enqueue after shutdown")
 	}
 }

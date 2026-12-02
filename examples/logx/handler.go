@@ -13,7 +13,7 @@ import (
 )
 
 type asyncHandler struct {
-	logger   *Logger
+	submit   func(context.Context, slog.Level, []byte) error
 	format   string
 	options  slog.HandlerOptions
 	bindings []handlerBinding
@@ -25,7 +25,7 @@ type handlerBinding struct {
 }
 
 func (h *asyncHandler) Enabled(_ context.Context, level slog.Level) bool {
-	return level >= h.logger.level.Level()
+	return level >= h.options.Level.Level()
 }
 
 func (h *asyncHandler) Handle(ctx context.Context, record slog.Record) error {
@@ -51,7 +51,7 @@ func (h *asyncHandler) Handle(ctx context.Context, record slog.Record) error {
 	if err := handler.Handle(ctx, record); err != nil {
 		return err
 	}
-	return h.logger.enqueue(ctx, record.Level, buffer.Bytes())
+	return h.submit(ctx, record.Level, buffer.Bytes())
 }
 
 type textHandler struct {

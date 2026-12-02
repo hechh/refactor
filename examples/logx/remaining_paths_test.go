@@ -1,3 +1,4 @@
+// 同包测试用于控制未导出的并发和文件边界。
 package logx
 
 import (
@@ -5,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -29,26 +31,180 @@ type failedWriter struct{ err error }
 
 func (w failedWriter) Write([]byte) (int, error) { return 0, w.err }
 
+func TestLogxShutdown(t *testing.T) {
+	t.Run("timeout_then_retry", func(t *testing.T) {
+		l := &Logger{a: newAdmission(1, &bytes.Buffer{}, nil), done: make(chan struct{}), sink: &logSink{}}
+		before := l.Dropped()
+		ctx, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
+		defer cancel()
+		if err := l.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("关闭等待未返回截止错误：%v", err)
+		}
+		if got := l.Dropped(); got != before {
+			t.Fatalf("等待超时改变了丢弃计数：原值 %d，现值 %d", before, got)
+		}
+		close(l.done)
+		if err := l.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("concurrent", func(t *testing.T) {
+		dir := t.TempDir()
+		logger, err := New(Config{Dir: dir, Filename: "drain.log"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writer := blockedLogWriter{make(chan struct{}), make(chan struct{})}
+		var release sync.Once
+		defer func() { release.Do(func() { close(writer.release) }); _ = logger.Shutdown(context.Background()) }()
+		logger.sink.console = writer
+		logger.Info("accepted before close")
+		awaitLogSignal(t, writer.entered)
+		ctx, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
+		defer cancel()
+		if err := logger.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) || logger.Dropped() != 0 {
+			t.Fatalf("关闭等待超时行为异常：%v，丢弃=%d", err, logger.Dropped())
+		}
+		logger.Info("rejected after close")
+		results := make(chan error, 2)
+		for range 2 {
+			go func() { results <- logger.Shutdown(t.Context()) }()
+		}
+		release.Do(func() { close(writer.release) })
+		for range 2 {
+			if err := <-results; err != nil {
+				t.Fatal(err)
+			}
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "drain.log"))
+		if err != nil || bytes.Count(data, []byte("accepted before close")) != 1 || bytes.Contains(data, []byte("rejected after close")) || bytes.Contains(data, []byte("log records dropped")) || logger.sink.file.file != nil {
+			t.Fatalf("排空输出或资源关闭异常：%q，%v", data, err)
+		}
+	})
+}
+
+type blockedLogWriter struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (w blockedLogWriter) Write(p []byte) (int, error) {
+	close(w.entered)
+	<-w.release
+	return len(p), nil
+}
+
+func awaitLogSignal(t *testing.T, signal <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-signal:
+	case <-time.After(2 * time.Second):
+		t.Fatal("未收到预期同步信号")
+	}
+}
+
+func TestLogxAdmission(t *testing.T) {
+	for _, name := range []string{"low", "space", "cancel", "expiry", "stop_while_waiting", "blocked_fallback"} {
+		t.Run(name, func(t *testing.T) {
+			expired := make(chan time.Time, 1)
+			var stderr bytes.Buffer
+			blocked := blockedLogWriter{make(chan struct{}), make(chan struct{})}
+			var out io.Writer = &stderr
+			if name == "blocked_fallback" {
+				out = blocked
+				defer close(blocked.release)
+			}
+			a := newAdmission(1, out, func() (<-chan time.Time, func()) { return expired, func() {} })
+			defer a.stop()
+			if err := a.enqueue(t.Context(), slog.LevelInfo, []byte("first")); err != nil {
+				t.Fatal(err)
+			}
+			if name == "low" {
+				if err := a.enqueue(t.Context(), slog.LevelInfo, []byte("drop")); err != nil || a.dropped() != 1 || stderr.Len() != 0 || len(a.queue) != 1 {
+					t.Fatalf("低级别过载行为异常：%v", err)
+				}
+				return
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			observed := &observedContext{Context: ctx, entered: make(chan struct{})}
+			data := []byte("queued")
+			result := make(chan error, 1)
+			go func() { result <- a.enqueue(observed, slog.LevelWarn, data) }()
+			awaitLogSignal(t, observed.entered)
+			switch name {
+			case "space":
+				<-a.records()
+				a.signalSpace()
+			case "cancel":
+				cancel()
+			case "expiry", "blocked_fallback":
+				expired <- time.Unix(1, 0)
+			case "stop_while_waiting":
+				a.stop()
+			}
+			if name == "blocked_fallback" {
+				awaitLogSignal(t, blocked.entered)
+				stopped := make(chan struct{})
+				go func() { a.stop(); close(stopped) }()
+				awaitLogSignal(t, stopped)
+				if a.dropped() != 1 {
+					t.Fatal("降级未计入丢弃")
+				}
+				return
+			}
+			var err error
+			select {
+			case err = <-result:
+			case <-time.After(2 * time.Second):
+				t.Fatal("等待入队未结束")
+			}
+			switch name {
+			case "space":
+				data[0] = 'X'
+				if err != nil || string((<-a.records()).data) != "queued" || a.dropped() != 0 || stderr.Len() != 0 {
+					t.Fatalf("等待入队或字节所有权异常：%v", err)
+				}
+			case "cancel":
+				if !errors.Is(err, context.Canceled) || a.dropped() != 1 || stderr.Len() != 0 || len(a.queue) != 1 {
+					t.Fatalf("调用取消行为异常：%v", err)
+				}
+			case "expiry":
+				if err != nil || a.dropped() != 1 || stderr.String() != "queued" || len(a.queue) != 1 {
+					t.Fatalf("过期降级行为异常：%v", err)
+				}
+			case "stop_while_waiting":
+				first := <-a.records()
+				_, more := <-a.records()
+				if !errors.Is(err, errAdmissionClosed) || string(first.data) != "first" || more || stderr.Len() != 0 || a.dropped() != 0 {
+					t.Fatalf("关闭边界之后仍有接收副作用：%v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestWaitingEnqueueAndShutdownCancellation(t *testing.T) {
-	l := &Logger{queue: make(chan record, 1), done: make(chan struct{}), sink: &logSink{}}
-	l.queue <- record{}
+	l := &Logger{a: newAdmission(1, &bytes.Buffer{}, nil), done: make(chan struct{}), sink: &logSink{}}
+	_ = l.a.enqueue(t.Context(), slog.LevelInfo, nil)
 	ctx := &observedContext{Context: t.Context(), entered: make(chan struct{})}
 	finished := make(chan error, 1)
-	go func() { finished <- l.enqueue(ctx, slog.LevelError, []byte("queued")) }()
+	go func() { finished <- l.a.enqueue(ctx, slog.LevelError, []byte("queued")) }()
 	select {
 	case <-ctx.entered:
 	case <-time.After(time.Second):
 		t.Fatal("enqueue did not wait")
 	}
-	<-l.queue
+	<-l.a.records()
+	l.a.signalSpace()
 	if err := <-finished; err != nil {
 		t.Fatal(err)
 	}
-	if string((<-l.queue).data) != "queued" || l.Dropped() != 0 {
+	if string((<-l.a.records()).data) != "queued" || l.Dropped() != 0 {
 		t.Fatal("waiting enqueue lost record")
 	}
-	l.queue <- record{}
-	if err := l.enqueue(t.Context(), slog.LevelWarn, []byte("timeout fallback\n")); err != nil || l.Dropped() != 1 {
+	_ = l.a.enqueue(t.Context(), slog.LevelInfo, nil)
+	if err := l.a.enqueue(t.Context(), slog.LevelWarn, []byte("timeout fallback\n")); err != nil || l.Dropped() != 1 {
 		t.Fatal("timeout drop not counted", err)
 	}
 	cancelled, cancel := context.WithCancel(t.Context())

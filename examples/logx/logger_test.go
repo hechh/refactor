@@ -142,10 +142,11 @@ func TestLogxConfigDefaults(t *testing.T) {
 }
 
 func BenchmarkLogxConcurrentAdmission(b *testing.B) {
-	l := &Logger{queue: make(chan record, 8192)}
+	a := newAdmission(8192, nil, nil)
 	drained := make(chan struct{})
 	go func() {
-		for range l.queue {
+		for range a.records() {
+			a.signalSpace()
 		}
 		close(drained)
 	}()
@@ -154,13 +155,13 @@ func BenchmarkLogxConcurrentAdmission(b *testing.B) {
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			_ = l.enqueue(ctx, slog.LevelInfo, data)
+			_ = a.enqueue(ctx, slog.LevelInfo, data)
 		}
 	})
 	b.StopTimer()
-	close(l.queue)
+	a.stop()
 	<-drained
-	b.ReportMetric(float64(l.Dropped())/float64(b.N), "dropped/op")
+	b.ReportMetric(float64(a.dropped())/float64(b.N), "dropped/op")
 }
 
 func TestTextHandlerFormatsFatalAndGroups(t *testing.T) {

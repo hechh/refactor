@@ -3,12 +3,10 @@ package logx
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -23,15 +21,10 @@ type record struct {
 
 type Logger struct {
 	*Entry
-	level          slog.LevelVar
-	queue          chan record
-	done           chan struct{}
-	sink           *logSink
-	closing        sync.RWMutex
-	closed         bool
-	droppedTotal   atomic.Uint64
-	droppedPending atomic.Uint64
-	once           sync.Once
+	level slog.LevelVar
+	a     *admission
+	done  chan struct{}
+	sink  *logSink
 }
 
 var recordBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
@@ -55,14 +48,14 @@ func New(cfg Config) (*Logger, error) {
 		return nil, err
 	}
 	logger := &Logger{
-		queue: make(chan record, cfg.QueueSize),
-		done:  make(chan struct{}),
-		sink:  sink,
+		a:    newAdmission(cfg.QueueSize, os.Stderr, nil),
+		done: make(chan struct{}),
+		sink: sink,
 	}
 	logger.level.Set(level)
 
 	logger.Entry = &Entry{logger: slog.New(&asyncHandler{
-		logger: logger,
+		submit: logger.a.enqueue,
 		format: cfg.Format,
 		options: slog.HandlerOptions{
 			AddSource: cfg.AddSource,
@@ -93,7 +86,10 @@ func (l *Logger) SetLevel(level string) error {
 func (l *Logger) Level() slog.Level { return l.level.Level() }
 
 func (l *Logger) Dropped() uint64 {
-	count := l.droppedTotal.Load()
+	var count uint64
+	if l.a != nil {
+		count = l.a.dropped()
+	}
 	if l.sink != nil {
 		count += l.sink.droppedTotal.Load()
 	}
@@ -103,60 +99,13 @@ func (l *Logger) Dropped() uint64 {
 func (l *Logger) WriteFailures() uint64 { return l.sink.writeFailures.Load() }
 
 func (l *Logger) Shutdown(ctx context.Context) error {
-	l.once.Do(func() {
-		l.closing.Lock()
-		l.closed = true
-		close(l.queue)
-		l.closing.Unlock()
-	})
-	var err error
+	l.a.stop()
 	select {
 	case <-l.done:
-		err = l.sink.err()
+		return l.sink.err()
 	case <-ctx.Done():
-		l.recordDrop()
 		return ctx.Err()
 	}
-	return err
-}
-
-func (l *Logger) enqueue(ctx context.Context, level slog.Level, data []byte) error {
-	l.closing.RLock()
-	defer l.closing.RUnlock()
-	if l.closed {
-		return errors.New("logger is closed")
-	}
-
-	item := record{level: level, data: append([]byte(nil), data...)}
-	select {
-	case l.queue <- item:
-		return nil
-	default:
-	}
-
-	if level < slog.LevelWarn {
-		l.recordDrop()
-		return nil
-	}
-
-	timer := time.NewTimer(defaultEnqueueTimeout)
-	defer timer.Stop()
-	select {
-	case l.queue <- item:
-		return nil
-	case <-ctx.Done():
-		l.recordDrop()
-		return ctx.Err()
-	case <-timer.C:
-		l.recordDrop()
-		_, _ = os.Stderr.Write(data)
-		return nil
-	}
-}
-
-func (l *Logger) recordDrop() {
-	l.droppedTotal.Add(1)
-	l.droppedPending.Add(1)
 }
 
 func (l *Logger) run() {
@@ -165,13 +114,14 @@ func (l *Logger) run() {
 	defer ticker.Stop()
 	for {
 		select {
-		case item, ok := <-l.queue:
+		case item, ok := <-l.a.records():
 			if !ok {
 				l.sink.flush()
 				l.reportDropped()
 				l.sink.close()
 				return
 			}
+			l.a.signalSpace()
 			l.sink.write(item)
 		case <-ticker.C:
 			l.sink.rotateIfNeeded()
@@ -182,9 +132,9 @@ func (l *Logger) run() {
 }
 
 func (l *Logger) reportDropped() {
-	count := l.droppedPending.Swap(0) + l.sink.droppedPending
+	count := l.a.takePending() + l.sink.droppedPending
 	l.sink.droppedPending = 0
 	if !l.sink.reportDropped(count) {
-		l.droppedPending.Add(count)
+		l.a.restorePending(count)
 	}
 }

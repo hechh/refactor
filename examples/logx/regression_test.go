@@ -40,13 +40,13 @@ func TestPersistentWriteFailureIsBoundedAndRecovers(t *testing.T) {
 	for range maxBufferedBytes/len(item.data) + 20 {
 		s.write(item)
 	}
-	l := &Logger{sink: s}
+	l := &Logger{a: newAdmission(1, nil, nil), sink: s}
 	if s.buffer.Len() != maxBufferedBytes || l.Dropped() != 20 || l.WriteFailures() != 1 {
 		t.Fatalf("buffer=%d drops=%d failures=%d", s.buffer.Len(), l.Dropped(), l.WriteFailures())
 	}
 	l.reportDropped()
 	l.reportDropped()
-	if l.Dropped() != 20 || l.droppedPending.Load() != 20 {
+	if l.Dropped() != 20 || l.a.pending.Load() != 20 {
 		t.Fatal("failed warning lost or inflated pending drop count")
 	}
 	if err := os.Remove(dir); err != nil {
