@@ -215,15 +215,17 @@ func compressFile(path string) error {
 	if err != nil {
 		return err
 	}
-	defer input.Close()
 	output, err := os.Create(path + ".gz")
 	if err != nil {
+		_ = input.Close()
 		return err
 	}
 	writer := gzip.NewWriter(output)
 	_, copyErr := io.Copy(writer, input)
 	closeErr := writer.Close()
 	fileCloseErr := output.Close()
+	// 先关闭源文件再删除：Windows 不允许删除仍被打开的句柄。
+	inputCloseErr := input.Close()
 	if copyErr != nil {
 		_ = os.Remove(path + ".gz")
 		return copyErr
@@ -235,6 +237,10 @@ func compressFile(path string) error {
 	if fileCloseErr != nil {
 		_ = os.Remove(path + ".gz")
 		return fileCloseErr
+	}
+	if inputCloseErr != nil {
+		_ = os.Remove(path + ".gz")
+		return inputCloseErr
 	}
 	return os.Remove(path)
 }

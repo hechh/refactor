@@ -132,6 +132,11 @@ func TestRotationFailurePathsRecover(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "missing source":
+				// Windows 不允许删除仍被打开的句柄：先关闭并置空，rotate 会在 rename 阶段报告文件缺失。
+				if err := f.file.Close(); err != nil {
+					t.Fatal(err)
+				}
+				f.file = nil
 				if err := os.Remove(f.path); err != nil {
 					t.Fatal(err)
 				}
