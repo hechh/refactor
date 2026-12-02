@@ -110,12 +110,34 @@
 - 终审本身是子代理判断，仍有漏检可能；本次它依赖的是 tasks.md 的证据声明，说明"证据写得具体"会提高被发现的概率，但这不是校验。
 - 此前用临时目录验证 `validate` 行为时使用的是 schema 副本，结论对当前仓库适用，但未覆盖所有 schema（如 `spec-driven` 的 tasks 校验）。
 
-## 6. 建议（最小改动）
+## 6. 改进落地情况
 
-1. **模板收敛为引用**：schema 的 instruction/模板只保留结构契约与"去读哪几条规范"的路径，删除规则正文复述。
-2. **启用 `openspec/config.yaml` 的注入点**：`context` 与 `operations.apply/archive.guidance` 会进入 `instructions apply`/`archive`（实测可注入），目前为空；这是唯一能在归档时仍在场的官方注入点。
-3. **新会话必须重读**：executing-plans 下"已读可复用"只在同一上下文成立；简报的"当前上下文已读"声明无法验证，建议改为"本会话已读"才可复用。
-4. **要保证而非概率**：需要机械门禁（可判定规则由脚本判定，违规阻断归档）；否则现状就是"简报 + 评审"的人在环路。
+### 6.1 已实施（变更 `harden-rules-workflow`）
+
+| 改进 | 落地方式 |
+| :--- | :--- |
+| 模板收敛为引用 | `schema.yaml` 与 `templates/tasks.md` 删除规则正文复述，改为引用 `.agents/rules/` 的具体条目；四段正文、契约清单列与验收报告结构保留 |
+| 启用注入点 | `openspec/config.yaml` 写入 `context` 与 `operations.apply/archive.guidance`，`instructions apply`/`archive` 可读到规范约束与检查器命令 |
+| 会话边界 | 「当前上下文已读」统一改为「本会话已读」；跨会话或压缩后必须重读 |
+| 任务可执行化 | 复选框格式固定为「动作；命令与预期结果」，`executing-plans` 的每一步都有可比对结果 |
+| 机械检查器 | 新增 `tools/rulescheck`，覆盖测试落位与白盒例外注释、domain 依赖方向、tasks 结构；违规时退出码 1 |
+| 存量清理 | 7 个白盒测试文件补充原因注释，检查器在全仓为零违规 |
+| 文档 | 本节更新；`AGENTS.md` 增加验收前置与检查器命令 |
+
+检查器命令（仓库根执行）：
+
+```powershell
+go run ./tools/rulescheck/cmd/rulescheck -root .
+# 期望输出：rulescheck: no violations
+```
+
+### 6.2 仍未实施
+
+1. **归档门禁自动化**：OpenSpec 没有钩子，检查器目前由流程要求调用（apply/archive 指令与 AGENTS.md），不是 CLI 强制；要强制需要 CI 或提交钩子。
+2. **logx 的 Windows 运行期失败**：3 个测试因文件句柄未释放失败，属基线问题，与规范无关，单独变更处理。
+3. **coupon / reservation 示例的延期项**：在各自分支上，需单独变更。
+4. **判断型规则**：唯一裁决、事务边界、简洁等仍由评审与验收报告负责，检查器不覆盖。
+5. **README/Example**：两个示例仍缺可直接运行的入口。
 
 ## 7. 产物与处置
 
