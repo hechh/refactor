@@ -121,6 +121,7 @@
 | 会话边界 | 「当前上下文已读」统一改为「本会话已读」；跨会话或压缩后必须重读 |
 | 任务可执行化 | 复选框格式固定为「动作；命令与预期结果」，`executing-plans` 的每一步都有可比对结果 |
 | 机械检查器 | 新增 `tools/rulescheck`，覆盖测试落位与白盒例外注释、domain 依赖方向、tasks 结构；违规时退出码 1 |
+| schema 与 config 分工 | `schema.yaml` 只保留制品结构与通用流程；检查器命令与项目环境约定只在 `config.yaml` 与 `AGENTS.md`；任务结构示例只在 `templates/tasks.md` |
 | 存量清理 | 7 个白盒测试文件补充原因注释，检查器在全仓为零违规 |
 | 文档 | 本节更新；`AGENTS.md` 增加验收前置与检查器命令 |
 
@@ -130,6 +131,8 @@
 go run ./tools/rulescheck/cmd/rulescheck -root .
 # 期望输出：rulescheck: no violations
 ```
+
+检查器命令的项目权威是 `openspec/config.yaml`；`schema.yaml` 只在验收任务里引用它，不重复写死命令。
 
 ### 6.2 仍未实施
 
