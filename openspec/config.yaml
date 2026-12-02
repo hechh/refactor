@@ -12,7 +12,7 @@ operations:
     guidance:
       - 每个任务开始前核对任务简报列出的规范文件在本会话内已读；未读或不确定时先读。
       - 拒绝路径必须同时断言错误与状态或副作用未变。
-      - 勾选验收核对任务前运行规则检查器，退出码非零时不得勾选。
+      - 勾选验收核对任务前运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`，退出码非零时不得勾选。
   archive:
     guidance:
       - 归档前运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`，退出码必须为 0。
