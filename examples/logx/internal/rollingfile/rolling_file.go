@@ -1,4 +1,4 @@
-package logx
+package rollingfile
 
 import (
 	"errors"
@@ -9,7 +9,19 @@ import (
 	"time"
 )
 
-type rollingFile struct {
+const maxArchiveSearchAttempts = 10000
+
+type Options struct {
+	Dir          string
+	Filename     string
+	MaxSizeMB    int
+	MaxBackups   int
+	MaxAgeDays   int
+	Compress     bool
+	RollInterval string
+}
+
+type File struct {
 	path            string
 	dir             string
 	base            string
@@ -28,7 +40,7 @@ type rollingFile struct {
 	compressArchive func(string) error
 }
 
-func newRollingFile(cfg Config, now time.Time) (*rollingFile, error) {
+func Open(cfg Options, now time.Time) (*File, error) {
 	ext := filepath.Ext(cfg.Filename)
 	base := strings.TrimSuffix(cfg.Filename, ext)
 	path := filepath.Join(cfg.Dir, cfg.Filename)
@@ -45,7 +57,7 @@ func newRollingFile(cfg Config, now time.Time) (*rollingFile, error) {
 	if info.Size() > 0 {
 		period = periodKey(info.ModTime(), cfg.RollInterval)
 	}
-	return &rollingFile{
+	return &File{
 		path: path, dir: cfg.Dir, base: base, ext: ext,
 		maxBytes:   int64(cfg.MaxSizeMB) * 1024 * 1024,
 		maxBackups: cfg.MaxBackups, maxAgeDays: cfg.MaxAgeDays, compress: cfg.Compress,
@@ -55,7 +67,7 @@ func newRollingFile(cfg Config, now time.Time) (*rollingFile, error) {
 	}, nil
 }
 
-func (f *rollingFile) Write(data []byte) (int, error) {
+func (f *File) Write(data []byte) (int, error) {
 	if f.file == nil {
 		if err := f.reopen(); err != nil {
 			return 0, err
@@ -66,7 +78,7 @@ func (f *rollingFile) Write(data []byte) (int, error) {
 	return n, err
 }
 
-func (f *rollingFile) reopen() error {
+func (f *File) reopen() error {
 	file, err := os.OpenFile(f.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	if err != nil {
 		return err
@@ -81,22 +93,22 @@ func (f *rollingFile) reopen() error {
 	return nil
 }
 
-func (f *rollingFile) needsSizeRotation(extra int64) bool {
+func (f *File) needsSizeRotation(extra int64) bool {
 	return f.maxBytes > 0 && f.size+extra >= f.maxBytes
 }
 
-func (f *rollingFile) needsRotation(now time.Time, pendingBytes int64) bool {
+func (f *File) NeedsRotation(now time.Time, pendingBytes int64) bool {
 	return f.period != periodKey(now, f.interval) || f.needsSizeRotation(pendingBytes)
 }
 
-func (f *rollingFile) rotateStale(now time.Time) error {
+func (f *File) RotateStale(now time.Time) error {
 	if f.size > 0 && f.period != periodKey(now, f.interval) {
-		return f.rotate(now)
+		return f.Rotate(now)
 	}
 	return nil
 }
 
-func (f *rollingFile) rotate(now time.Time) error {
+func (f *File) Rotate(now time.Time) error {
 	if f.size == 0 {
 		if f.file == nil {
 			if err := f.reopen(); err != nil {
@@ -124,7 +136,7 @@ func (f *rollingFile) rotate(now time.Time) error {
 	return f.reopen()
 }
 
-func (f *rollingFile) nextArchive(date string) (string, error) {
+func (f *File) nextArchive(date string) (string, error) {
 	for attempts := 0; attempts < maxArchiveSearchAttempts; attempts++ {
 		name := fmt.Sprintf("%s_%s_%d%s", f.base, date, f.rollIndex, f.ext)
 		f.rollIndex++
@@ -144,7 +156,7 @@ func (f *rollingFile) nextArchive(date string) (string, error) {
 	return "", fmt.Errorf("archive name space exhausted for %s", date)
 }
 
-func (f *rollingFile) cleanup(now time.Time) error {
+func (f *File) Cleanup(now time.Time) error {
 	entries, err := os.ReadDir(f.dir)
 	if err != nil {
 		return err
@@ -197,7 +209,7 @@ func (f *rollingFile) cleanup(now time.Time) error {
 	return firstErr
 }
 
-func (f *rollingFile) Close() error {
+func (f *File) Close() error {
 	if f.file == nil {
 		return nil
 	}

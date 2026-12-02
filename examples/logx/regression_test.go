@@ -19,7 +19,7 @@ func TestPersistentWriteFailureIsBoundedAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{Dir: dir, Filename: "service.log", Format: "text", FlushBatch: 1, FlushInterval: time.Hour, RollInterval: "date"}
-	f, err := newRollingFile(cfg, time.Now())
+	f, err := openRollingFile(cfg, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,21 +61,58 @@ func TestPersistentWriteFailureIsBoundedAndRecovers(t *testing.T) {
 		t.Fatal("successful flush did not clear failure state")
 	}
 	s.write(record{level: slog.LevelError, data: []byte("recovered\n")})
-	data, err := os.ReadFile(f.path)
+	data, err := os.ReadFile(filepath.Join(cfg.Dir, cfg.Filename))
 	if err != nil || len(data) != maxBufferedBytes+len("recovered\n") || !bytes.HasSuffix(data, []byte("recovered\n")) {
 		t.Fatal("retained records or recovery record lost", err)
 	}
 	s.reportPendingDrops(l.a)
-	data, err = os.ReadFile(f.path)
+	data, err = os.ReadFile(filepath.Join(cfg.Dir, cfg.Filename))
 	if err != nil || bytes.Count(data, []byte("log records dropped count=20")) != 1 {
 		t.Fatal("disk overflow not reported", err)
+	}
+}
+
+func TestRotationWaitsUntilPendingWriteRecovers(t *testing.T) {
+	now := time.Date(2026, 1, 1, 23, 59, 0, 0, time.UTC)
+	cfg := Config{Dir: t.TempDir(), Filename: "service.log", RollInterval: "date", FlushBatch: 10, FlushInterval: time.Second}
+	f, err := openRollingFile(cfg, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	s, err := newLogSink(cfg, f, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return now }
+	s.write(record{level: slog.LevelError, data: []byte("original\n")})
+	s.write(record{data: []byte("pending\n")})
+	s.writeFile = func([]byte) (int, error) { return 0, os.ErrPermission }
+	now = now.Add(time.Minute)
+	active := filepath.Join(cfg.Dir, cfg.Filename)
+	archive := filepath.Join(cfg.Dir, "service_20260101_0.log")
+	s.rotateIfNeeded()
+	if _, err := os.Stat(archive); !os.IsNotExist(err) {
+		t.Fatalf("刷盘失败时不得生成归档：%v", err)
+	}
+	if data, err := os.ReadFile(active); err != nil || string(data) != "original\n" || s.buffer.String() != "pending\n" {
+		t.Fatalf("失败后活动文件或缓冲内容异常：%q，%q，%v", data, s.buffer.String(), err)
+	}
+	s.writeFile = f.Write
+	now = now.Add(cfg.FlushInterval)
+	s.rotateIfNeeded()
+	if data, err := os.ReadFile(archive); err != nil || string(data) != "original\npending\n" {
+		t.Fatalf("恢复后归档没有包含全部旧周期内容：%q，%v", data, err)
+	}
+	if data, err := os.ReadFile(active); err != nil || len(data) != 0 {
+		t.Fatalf("恢复轮转后的活动文件不为空：%q，%v", data, err)
 	}
 }
 
 func TestOversizedRecordDoesNotExceedBufferLimit(t *testing.T) {
 	cfg := Config{Dir: t.TempDir()}
 	applyDefaults(&cfg)
-	f, err := newRollingFile(cfg, time.Now())
+	f, err := openRollingFile(cfg, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

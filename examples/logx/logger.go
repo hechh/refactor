@@ -8,6 +8,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"example.com/logx/internal/rollingfile"
 )
 
 const LevelFatal = slog.LevelError + 4
@@ -39,7 +41,7 @@ func New(cfg Config) (*Logger, error) {
 	}
 
 	now := time.Now()
-	rollingFile, err := newRollingFile(cfg, now)
+	rollingFile, err := openRollingFile(cfg, now)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +73,13 @@ func New(cfg Config) (*Logger, error) {
 	})}
 	go sink.run(logger.a, logger.done)
 	return logger, nil
+}
+
+func openRollingFile(cfg Config, now time.Time) (*rollingfile.File, error) {
+	return rollingfile.Open(rollingfile.Options{
+		Dir: cfg.Dir, Filename: cfg.Filename, RollInterval: cfg.RollInterval,
+		MaxSizeMB: cfg.MaxSizeMB, MaxBackups: cfg.MaxBackups, MaxAgeDays: cfg.MaxAgeDays, Compress: cfg.Compress,
+	}, now)
 }
 
 func (l *Logger) Slog() *slog.Logger { return l.Entry.logger }

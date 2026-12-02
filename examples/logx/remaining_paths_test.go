@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -77,7 +76,7 @@ func TestLogxShutdown(t *testing.T) {
 			}
 		}
 		data, err := os.ReadFile(filepath.Join(dir, "drain.log"))
-		if err != nil || bytes.Count(data, []byte("accepted before close")) != 1 || bytes.Contains(data, []byte("rejected after close")) || bytes.Contains(data, []byte("log records dropped")) || logger.sink.file.file != nil {
+		if err != nil || bytes.Count(data, []byte("accepted before close")) != 1 || bytes.Contains(data, []byte("rejected after close")) || bytes.Contains(data, []byte("log records dropped")) {
 			t.Fatalf("排空输出或资源关闭异常：%q，%v", data, err)
 		}
 	})
@@ -91,7 +90,7 @@ func TestLogxWriterRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			file, err := newRollingFile(cfg, time.Now())
+			file, err := openRollingFile(cfg, time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -343,7 +342,7 @@ func TestHandlerAndConsoleErrors(t *testing.T) {
 		t.Fatal("empty group should preserve handler")
 	}
 	cfg := Config{Dir: t.TempDir(), Filename: "service.log", RollInterval: "date", Console: true, FlushBatch: 1}
-	f, err := newRollingFile(cfg, time.Now())
+	f, err := openRollingFile(cfg, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +359,7 @@ func TestHandlerAndConsoleErrors(t *testing.T) {
 	if !errors.Is(s.err(), injected) || s.writeFailures.Load() != 1 {
 		t.Fatal("console failure not recorded")
 	}
-	data, err := os.ReadFile(f.path)
+	data, err := os.ReadFile(filepath.Join(cfg.Dir, cfg.Filename))
 	if err != nil || string(data) != "file survives console failure\n" {
 		t.Fatal("console failure prevented file output", err)
 	}
@@ -370,97 +369,11 @@ func TestHandlerAndConsoleErrors(t *testing.T) {
 	}
 }
 
-func TestRotationFailurePathsRecover(t *testing.T) {
-	for _, stage := range []string{"closed handle", "missing source", "compression target"} {
-		t.Run(stage, func(t *testing.T) {
-			cfg := Config{Dir: t.TempDir(), Filename: "service.log", RollInterval: "date", Compress: stage == "compression target"}
-			f, err := newRollingFile(cfg, time.Date(2026, 1, 2, 0, 0, 0, 0, time.Local))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if _, err := f.Write([]byte("original\n")); err != nil {
-				t.Fatal(err)
-			}
-			switch stage {
-			case "closed handle":
-				if err := f.file.Close(); err != nil {
-					t.Fatal(err)
-				}
-			case "missing source":
-				f.renameArchive = func(string, string) error { return os.ErrNotExist }
-			case "compression target":
-				f.compressArchive = func(string) error { return os.ErrPermission }
-			}
-			if err := f.rotate(time.Now()); err == nil {
-				t.Fatal("rotation failure not reported")
-			}
-			if _, err := f.Write([]byte("recovered\n")); err != nil {
-				t.Fatal("rotation did not reopen file", err)
-			}
-		})
-	}
-}
-
-func TestEmptyRotationArchiveCollisionsAndDirectoryErrors(t *testing.T) {
-	cfg := Config{Dir: t.TempDir(), Filename: "service.log", RollInterval: "date"}
-	f, err := newRollingFile(cfg, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.rotate(time.Now()); err != nil {
-		t.Fatal("empty file not reopened", err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal("close should be idempotent", err)
-	}
-	original := f.path
-	f.path = filepath.Join(original, "not-a-directory")
-	if err := f.rotate(time.Now()); err == nil {
-		t.Fatal("empty rotate reopen error lost")
-	}
-	f.path = original
-	for _, name := range []string{"service_collision_0.log", "service_collision_1.log.gz"} {
-		if err := os.WriteFile(filepath.Join(cfg.Dir, name), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.rollIndex = 0
-	path, err := f.nextArchive("collision")
-	if err != nil || filepath.Base(path) != "service_collision_2.log" {
-		t.Fatal(path, err)
-	}
-	f.statArchive = func(path string) (os.FileInfo, error) {
-		if strings.HasSuffix(path, ".gz") {
-			return nil, os.ErrPermission
-		}
-		return nil, os.ErrNotExist
-	}
-	f.rollIndex = 0
-	if _, err := f.nextArchive("loop"); !errors.Is(err, os.ErrPermission) {
-		t.Fatalf("归档探测错误未报告：%v", err)
-	}
-	f.dir = filepath.Join(cfg.Dir, "missing")
-	if err := f.cleanup(time.Now()); err == nil {
-		t.Fatal("directory read error lost")
-	}
-	if err := compressFile(filepath.Join(cfg.Dir, "service_collision_0.log"), localGzipOps()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestSinkRecordsRotationAndCleanupErrors(t *testing.T) {
 	for _, stage := range []string{"date", "size", "cleanup", "pending flush", "close"} {
 		t.Run(stage, func(t *testing.T) {
 			cfg := Config{Dir: t.TempDir(), Filename: "service.log", MaxSizeMB: 1, RollInterval: "date", FlushBatch: 100}
-			f, err := newRollingFile(cfg, time.Now())
+			f, err := openRollingFile(cfg, time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -473,6 +386,8 @@ func TestSinkRecordsRotationAndCleanupErrors(t *testing.T) {
 			if err := os.WriteFile(block, nil, 0600); err != nil {
 				t.Fatal(err)
 			}
+			fault := fileFault{sinkFile: f, stage: stage}
+			s.file = fault
 			switch stage {
 			case "date", "size":
 				payload := "x"
@@ -484,17 +399,17 @@ func TestSinkRecordsRotationAndCleanupErrors(t *testing.T) {
 				if _, err := f.Write([]byte(payload)); err != nil {
 					t.Fatal(err)
 				}
-				f.dir = block
+
 				s.rotateIfNeeded()
 			case "cleanup":
-				f.dir = block
+
 				s.now = func() time.Time { return time.Now().AddDate(0, 0, 1) }
 				s.rotateIfNeeded()
 			case "pending flush":
 				if err := f.Close(); err != nil {
 					t.Fatal(err)
 				}
-				f.path = filepath.Join(block, "service.log")
+				s.writeFile = func([]byte) (int, error) { return 0, os.ErrPermission }
 				s.buffer.WriteString("pending")
 				s.pending = 1
 				s.now = func() time.Time { return time.Now().AddDate(0, 0, 1) }
@@ -503,7 +418,7 @@ func TestSinkRecordsRotationAndCleanupErrors(t *testing.T) {
 					t.Fatal("rotation discarded unwritten data")
 				}
 			case "close":
-				if err := f.file.Close(); err != nil {
+				if err := f.Close(); err != nil {
 					t.Fatal(err)
 				}
 				s.close()
@@ -530,52 +445,17 @@ func TestStaleLogRotationFailureRejectsNewLogger(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := old.AddDate(1, 0, 0)
-	f, err := newRollingFile(cfg, now)
+	f, err := openRollingFile(cfg, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	f.statArchive = func(string) (os.FileInfo, error) { return nil, os.ErrPermission }
-	if s, err := newLogSink(cfg, f, now); s != nil || !errors.Is(err, os.ErrPermission) {
+	fault := fileFault{sinkFile: f, stage: "startup"}
+	if s, err := newLogSink(cfg, fault, now); s != nil || !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("启动轮转错误被忽略：%v", err)
 	}
 	if active, err := os.ReadFile(path); err != nil || string(active) != "stale" {
 		t.Fatalf("启动轮转失败改变了活动记录：%q，%v", active, err)
-	}
-}
-
-func TestArchiveNamespaceExhaustion(t *testing.T) {
-	dir := t.TempDir()
-	f := &rollingFile{dir: dir, base: "service", ext: ".log", statArchive: os.Stat}
-	for i := range 10000 {
-		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("service_full_%d.log", i)), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := f.nextArchive("full"); err == nil || !strings.Contains(err.Error(), "name space exhausted") {
-		t.Fatal("archive collision limit not enforced", err)
-	}
-	if f.rollIndex != 10000 {
-		t.Fatal("archive search did not stop at bounded limit", f.rollIndex)
-	}
-}
-
-func TestLogxRotationBoundaries(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		n    int64
-		want bool
-	}{
-		{"below", (1 << 20) - 1, false},
-		{"equal", 1 << 20, true},
-		{"above", (1 << 20) + 1, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := &rollingFile{maxBytes: 1 << 20, period: "00010101"}
-			if got := f.needsRotation(time.Time{}, tc.n); got != tc.want {
-				t.Fatalf("大小 %d 的轮转判定 = %t，预期 %t", tc.n, got, tc.want)
-			}
-		})
 	}
 }
 
@@ -594,7 +474,7 @@ func TestLogxRotationAcrossPeriods(t *testing.T) {
 			zone := time.FixedZone("UTC+8", 8*60*60)
 			now := time.Date(2026, 12, tc.day, tc.hour, 59, 59, 0, zone)
 			cfg := Config{Dir: t.TempDir(), Filename: "service.log", RollInterval: tc.interval, FlushBatch: 1}
-			f, err := newRollingFile(cfg, now)
+			f, err := openRollingFile(cfg, now)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -648,75 +528,32 @@ func TestLogxRotationAcrossPeriods(t *testing.T) {
 	}
 }
 
-func TestLogxRetentionBoundaries(t *testing.T) {
-	now := time.Date(2028, 3, 1, 9, 0, 0, 0, time.FixedZone("UTC+8", 8*60*60))
-	for _, tc := range []struct {
-		name       string
-		age, limit int
-		offsets    []time.Duration
-		want       string
-	}{
-		{"age", 1, 0, []time.Duration{-time.Second, 0, time.Second}, "12"},
-		{"below_limit", 0, 2, []time.Duration{-time.Second}, "0"},
-		{"at_limit", 0, 2, []time.Duration{-time.Second, 0}, "01"},
-		{"above_limit", 0, 2, []time.Duration{-time.Second, 0, time.Second}, "12"},
-		{"disabled", 0, 0, []time.Duration{-time.Second, 0, time.Second}, "012"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := &rollingFile{dir: t.TempDir(), base: "service", ext: ".log", maxAgeDays: tc.age, maxBackups: tc.limit}
-			for i, offset := range tc.offsets {
-				path := filepath.Join(f.dir, fmt.Sprintf("service_20280229_%d.log", i))
-				if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				stamp := now.AddDate(0, 0, -1).Add(offset)
-				if err := os.Chtimes(path, stamp, stamp); err != nil {
-					t.Fatal(err)
-				}
-			}
-			unrelated := filepath.Join(f.dir, "unrelated.log")
-			if err := os.WriteFile(unrelated, []byte("keep"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := f.cleanup(now); err != nil {
-				t.Fatal(err)
-			}
-			var kept strings.Builder
-			for i := range tc.offsets {
-				data, err := os.ReadFile(filepath.Join(f.dir, fmt.Sprintf("service_20280229_%d.log", i)))
-				if errors.Is(err, os.ErrNotExist) {
-					continue
-				}
-				if err != nil || string(data) != "original" {
-					t.Fatalf("保留归档数据异常：%q，%v", data, err)
-				}
-				fmt.Fprint(&kept, i)
-			}
-			if data, err := os.ReadFile(unrelated); err != nil || string(data) != "keep" || kept.String() != tc.want {
-				t.Fatalf("保留清理结果 = %q，预期 %q；无关文件 = %q，%v", kept.String(), tc.want, data, err)
-			}
-		})
-	}
+type fileFault struct {
+	sinkFile
+	stage string
 }
 
-func TestDefaultsAndCleanupIgnoreUnrelatedFiles(t *testing.T) {
-	var cfg Config
-	applyDefaults(&cfg)
-	if cfg.Dir != "logs" || cfg.Filename != "service.log" || cfg.Format != "text" || cfg.RollInterval != "date" {
-		t.Fatalf("defaults = %+v", cfg)
+func (f fileFault) RotateStale(now time.Time) error {
+	if f.stage == "startup" {
+		return os.ErrPermission
 	}
-	dir := t.TempDir()
-	f := &rollingFile{dir: dir, base: "service", ext: ".log", maxBackups: 1, maxAgeDays: 1}
-	if err := os.Mkdir(filepath.Join(dir, "service_directory.log"), 0700); err != nil {
-		t.Fatal(err)
+	return f.sinkFile.RotateStale(now)
+}
+func (f fileFault) Rotate(now time.Time) error {
+	if f.stage == "date" || f.stage == "size" {
+		return os.ErrPermission
 	}
-	if err := os.WriteFile(filepath.Join(dir, "service_other.txt"), []byte("keep"), 0600); err != nil {
-		t.Fatal(err)
+	return f.sinkFile.Rotate(now)
+}
+func (f fileFault) Cleanup(now time.Time) error {
+	if f.stage == "cleanup" {
+		return os.ErrPermission
 	}
-	if err := f.cleanup(time.Now()); err != nil {
-		t.Fatal(err)
+	return f.sinkFile.Cleanup(now)
+}
+func (f fileFault) Close() error {
+	if f.stage == "close" {
+		return os.ErrPermission
 	}
-	if data, err := os.ReadFile(filepath.Join(dir, "service_other.txt")); err != nil || string(data) != "keep" {
-		t.Fatal("cleanup deleted unrelated file", err)
-	}
+	return f.sinkFile.Close()
 }

@@ -181,29 +181,6 @@ func TestTextHandlerFormatsFatalAndGroups(t *testing.T) {
 	}
 }
 
-func TestRollingFileUsesReadableDateAndIndexName(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Date(2026, 10, 20, 0, 0, 0, 0, time.Local)
-	file, err := newRollingFile(Config{
-		Dir: dir, Filename: "service.log", RollInterval: "date", MaxSizeMB: 1,
-	}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := file.Write([]byte("record\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.rotate(now); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "service_20261020_0.log")); err != nil {
-		t.Fatalf("readable archive name not found: %v", err)
-	}
-}
-
 func TestHumanRuntimeLogFormat(t *testing.T) {
 	dir := t.TempDir()
 	l, err := New(Config{

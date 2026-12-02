@@ -8,12 +8,11 @@ import (
 )
 
 const (
-	DefaultQueueSize         = 8192
-	DefaultFlushBatch        = 200
-	DefaultMaxSizeMB         = 100
-	DefaultFlushInterval     = time.Second
-	defaultEnqueueTimeout    = 100 * time.Millisecond
-	maxArchiveSearchAttempts = 10000
+	DefaultQueueSize      = 8192
+	DefaultFlushBatch     = 200
+	DefaultMaxSizeMB      = 100
+	DefaultFlushInterval  = time.Second
+	defaultEnqueueTimeout = 100 * time.Millisecond
 )
 
 type Config struct {

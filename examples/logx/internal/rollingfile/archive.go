@@ -1,4 +1,4 @@
-package logx
+package rollingfile
 
 import (
 	"compress/gzip"

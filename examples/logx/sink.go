@@ -11,10 +11,18 @@ import (
 	"time"
 )
 
+type sinkFile interface {
+	io.WriteCloser
+	RotateStale(time.Time) error
+	NeedsRotation(time.Time, int64) bool
+	Rotate(time.Time) error
+	Cleanup(time.Time) error
+}
+
 type logSink struct {
 	now           func() time.Time
 	writeFile     func([]byte) (int, error)
-	file          *rollingFile
+	file          sinkFile
 	buffer        bytes.Buffer
 	console       io.Writer
 	format        string
@@ -31,7 +39,7 @@ type logSink struct {
 	droppedPending uint64
 }
 
-func newLogSink(cfg Config, file *rollingFile, now time.Time) (*logSink, error) {
+func newLogSink(cfg Config, file sinkFile, now time.Time) (*logSink, error) {
 	sink := &logSink{
 		now:           time.Now,
 		writeFile:     file.Write,
@@ -43,7 +51,7 @@ func newLogSink(cfg Config, file *rollingFile, now time.Time) (*logSink, error) 
 	if cfg.Console {
 		sink.console = os.Stdout
 	}
-	if err := file.rotateStale(now); err != nil {
+	if err := file.RotateStale(now); err != nil {
 		return nil, fmt.Errorf("rotate stale log file: %w", err)
 	}
 	return sink, nil
@@ -97,20 +105,20 @@ func (s *logSink) reportDropped(count uint64) bool {
 
 func (s *logSink) rotateIfNeeded() {
 	now := s.now()
-	if now.Before(s.retryAfter) || !s.file.needsRotation(now, int64(s.buffer.Len())) {
+	if now.Before(s.retryAfter) || !s.file.NeedsRotation(now, int64(s.buffer.Len())) {
 		return
 	}
 	s.flush()
 	if s.buffer.Len() > 0 || now.Before(s.retryAfter) {
 		return
 	}
-	if s.file.needsRotation(now, 0) {
-		if err := s.file.rotate(now); err != nil {
+	if s.file.NeedsRotation(now, 0) {
+		if err := s.file.Rotate(now); err != nil {
 			s.recordError(err)
 			return
 		}
 	}
-	if err := s.file.cleanup(now); err != nil {
+	if err := s.file.Cleanup(now); err != nil {
 		s.recordError(err)
 	}
 }
