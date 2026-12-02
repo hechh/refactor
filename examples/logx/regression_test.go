@@ -19,11 +19,11 @@ func TestPersistentWriteFailureIsBoundedAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{Dir: dir, Filename: "service.log", Format: "text", FlushBatch: 1, FlushInterval: time.Hour, RollInterval: "date"}
-	f, err := newRollingFile(cfg)
+	f, err := newRollingFile(cfg, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := newLogSink(cfg, f)
+	s, err := newLogSink(cfg, f, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,11 +75,11 @@ func TestPersistentWriteFailureIsBoundedAndRecovers(t *testing.T) {
 func TestOversizedRecordDoesNotExceedBufferLimit(t *testing.T) {
 	cfg := Config{Dir: t.TempDir()}
 	applyDefaults(&cfg)
-	f, err := newRollingFile(cfg)
+	f, err := newRollingFile(cfg, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink, err := newLogSink(cfg, f)
+	sink, err := newLogSink(cfg, f, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

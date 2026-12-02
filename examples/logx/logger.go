@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"sync"
+	"time"
 )
 
 const LevelFatal = slog.LevelError + 4
@@ -37,11 +38,12 @@ func New(cfg Config) (*Logger, error) {
 		return nil, fmt.Errorf("create log directory: %w", err)
 	}
 
-	rollingFile, err := newRollingFile(cfg)
+	now := time.Now()
+	rollingFile, err := newRollingFile(cfg, now)
 	if err != nil {
 		return nil, err
 	}
-	sink, err := newLogSink(cfg, rollingFile)
+	sink, err := newLogSink(cfg, rollingFile, now)
 	if err != nil {
 		_ = rollingFile.Close()
 		return nil, err
