@@ -9,7 +9,7 @@ AGENTS.md                       触发条件与硬约束（每个会话自动注
 .agents/rules/
   code-standards.md             注释语言、Go 测试文件位置
   domain-driven-design.md       规则归属、依赖方向、一致性、边界四问
-  test-acceptance.md            验收证据等级、契约清单、报告格式
+  test-acceptance.md            场景枚举、边界清单、集成与单元用例、报告格式
 openspec/
   config.yaml                   schema: ddd-gates
   schemas/ddd-gates/            proposal / tasks 的固定章节模板
