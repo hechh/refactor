@@ -144,10 +144,10 @@ go run ./tools/rulescheck/cmd/rulescheck -root .
 
 ## 7. 产物与处置
 
-- 分支 `case/reservation-inline`；工作区 `D:\project\src\refactor-inline`。
-- 归档的 [tasks.md](../../refactor-inline/openspec/changes/archive/2026-12-03-add-reservation-example/tasks.md)（含验收证据报告）与主规格 [spec.md](../../refactor-inline/openspec/specs/room-booking/spec.md)。以下链接在工作区保留时有效。
-- 过程记录 [progress.md](../../refactor-inline/.superpowers/sdd/tasks/progress.md)（含 Rulings 与延期项）。
-- 保留则 merge `case/reservation-inline`；不保留则 `git worktree remove refactor-inline` 和 `git branch -D case/reservation-inline`。
+- 分支 `case/reservation-inline`（头提交 `f462778`）；工作区已移除。
+- 归档的 tasks.md 与主规格在该分支内，可用 `git show case/reservation-inline:openspec/changes/archive/2026-12-03-add-reservation-example/tasks.md` 与 `git show case/reservation-inline:openspec/specs/room-booking/spec.md` 查看。
+- 过程记录未提交（git-ignored），已随工作区移除；其中的 Rulings 与延期项已汇总在本文第 4–5 节。
+- 保留则直接 merge `case/reservation-inline`；不保留则 `git branch -D case/reservation-inline`。
 
 ## 附录 A：此前对 OpenSpec 校验行为的实测
 
