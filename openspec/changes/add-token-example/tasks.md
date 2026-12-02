@@ -40,14 +40,12 @@
 | 契约 | 场景 | 预期结果 | 禁止的副作用 | 用例 | 执行环境 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 签发成功 | 非空标识、正有效期 | 签发成功且令牌未使用 | 不产生第二条令牌 | 1.1；`TestIssueAcceptsValidToken` | 实测：2026-12-03 Windows/amd64、go1.27.0，`go -C examples/token test ./...` 通过 |
-| 签发拒绝 | 空标识、有效期不大于零、重复标识 | 返回对应错误 | 拒绝时不产生或覆盖令牌 | 1.1；`TestIssueRejectsEmptyID`、`TestIssueRejectsNonPositiveTTL`、`TestIssueRejectsDuplicateToken` | 实测：同上；三个拒绝原因各有断言 |
+| 签发拒绝 | 空标识、有效期不大于零、重复标识 | 返回对应错误 | 拒绝时不产生或覆盖令牌 | 1.1；`TestIssueRejectsEmptyID`、`TestIssueRejectsNonPositiveTTL`、`TestIssueRejectsDuplicateToken` | 实测：同上；三个拒绝原因各有断言，且分别用 `Verify` 证明未产生令牌、未覆盖已使用令牌 |
 | 校验成功 | 有效期内且未使用 | 校验成功并标记已使用 | 不返回错误 | 2.1；`TestVerifyAcceptsValidToken` | 实测：同上 |
 | 过期边界 | 到期前一纳秒、等于到期时刻、到期之后 | 前者成功；后两者返回过期错误 | 拒绝时令牌保持未使用 | 2.1；`TestVerifyAcceptsOneNanosecondBeforeExpiry`、`TestVerifyRejectsExpiredTokenAndKeepsUnused` | 实测：同上；过期拒绝后同日更早时刻仍可校验，证明未消耗 |
-| 不存在 | 未签发的标识 | 返回不存在错误 | 不新建令牌 | 2.1；`TestVerifyRejectsUnknownToken` | 实测：同上 |
+| 不存在 | 未签发的标识 | 返回不存在错误 | 不新建令牌 | 2.1；`TestVerifyRejectsUnknownToken` | 实测：同上；拒绝后同一标识仍可正常签发，证明未创建记录 |
 | 单次使用 | 首次校验、重复校验 | 首次成功；重复返回已使用错误 | 重复校验不返回成功结果 | 2.1；`TestVerifyRejectsSecondUse` | 实测：同上；重复校验返回 `ErrTokenAlreadyUsed` |
 | 模块与公开 API | 独立模块、公开符号、无第三方依赖 | 与 design.md 一致、仅标准库 | 不扩大公开面 | 1.2；`go doc`、`go list -m all` | 实测：`go doc` 与 design 一致；`go list -m all` 仅 `example.com/token` |
-
-## 验收证据报告
 
 ## 验收证据报告
 
@@ -63,7 +61,7 @@
 - **场景覆盖：** 规格 8 个场景全部有用例（允许 2 / 拒绝 6）；覆盖空标识、零与负有效期、重复签发、到期前 1 纳秒、到期时刻、到期之后、不存在与重复校验。
 - **边界走查：**
   - 数值：有效期为 0 与负值已覆盖；金额无关，数值上界不适用。
-  - 字符串：空标识已覆盖；超长/特殊字符/Unicode/RTL 不适用（契约只要求标识非空，未规定长度与字符集）。
+  - 字符串：空标识已覆盖；超长/特殊字符/Unicode/RTL 不适用（契约只要求标识非空，未规定长度与字符集）；仅空白与前后空格按「非空即接受」处理，契约未要求 trim，不适用拒绝场景。
   - 集合、权限、规模、外部依赖：不适用（无集合输入、权限模型、分页或外部调用）。
   - 时间：到期前 1 纳秒、等于到期时刻、到期之后已覆盖；跨天/时区/闰年不适用（只比较时刻大小）。
   - 状态：未使用、已使用、重复校验已覆盖；过期拒绝后令牌仍可校验，证明拒绝未消耗令牌。

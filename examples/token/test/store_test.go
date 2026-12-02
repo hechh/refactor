@@ -27,11 +27,14 @@ func TestIssueAcceptsValidToken(t *testing.T) {
 	}
 }
 
-// TestIssueRejectsEmptyID 验证空标识被拒绝。
+// TestIssueRejectsEmptyID 验证空标识被拒绝，且不产生令牌。
 func TestIssueRejectsEmptyID(t *testing.T) {
 	store := mustStore(t)
 	if err := store.Issue("", time.Hour, base()); !errors.Is(err, domain.ErrInvalidTokenID) {
 		t.Fatalf("Issue(\"\") error = %v, want %v", err, domain.ErrInvalidTokenID)
+	}
+	if err := store.Verify("", base()); !errors.Is(err, domain.ErrTokenNotFound) {
+		t.Fatalf("Verify(\"\") after rejected issue error = %v, want %v", err, domain.ErrTokenNotFound)
 	}
 }
 
@@ -51,17 +54,28 @@ func TestIssueRejectsNonPositiveTTL(t *testing.T) {
 			if err := store.Issue("token-1", testCase.ttl, base()); !errors.Is(err, domain.ErrInvalidTTL) {
 				t.Fatalf("Issue(ttl=%v) error = %v, want %v", testCase.ttl, err, domain.ErrInvalidTTL)
 			}
+			if err := store.Verify("token-1", base()); !errors.Is(err, domain.ErrTokenNotFound) {
+				t.Fatalf("Verify() after rejected issue error = %v, want %v", err, domain.ErrTokenNotFound)
+			}
 		})
 	}
 }
 
-// TestIssueRejectsDuplicateToken 验证重复标识被拒绝。
+// TestIssueRejectsDuplicateToken 验证重复标识被拒绝，且不覆盖已有令牌。
 func TestIssueRejectsDuplicateToken(t *testing.T) {
 	store := mustStore(t)
 	if err := store.Issue("token-1", time.Hour, base()); err != nil {
 		t.Fatalf("Issue() error = %v, want nil", err)
 	}
-	if err := store.Issue("token-1", time.Hour, base()); !errors.Is(err, domain.ErrDuplicateToken) {
+	if err := store.Verify("token-1", base().Add(time.Minute)); err != nil {
+		t.Fatalf("Verify() error = %v, want nil", err)
+	}
+
+	if err := store.Issue("token-1", 2*time.Hour, base()); !errors.Is(err, domain.ErrDuplicateToken) {
 		t.Fatalf("Issue(duplicate) error = %v, want %v", err, domain.ErrDuplicateToken)
+	}
+	// 若重复签发覆盖了原记录，新记录应处于未使用状态；返回已使用证明未被覆盖。
+	if err := store.Verify("token-1", base().Add(2*time.Minute)); !errors.Is(err, domain.ErrTokenAlreadyUsed) {
+		t.Fatalf("Verify() after duplicate issue error = %v, want %v", err, domain.ErrTokenAlreadyUsed)
 	}
 }

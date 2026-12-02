@@ -8,7 +8,7 @@ import (
 	"example.com/token/domain"
 )
 
-// TestVerifyAcceptsValidToken 验证有效期内的首次校验成功。
+// TestVerifyAcceptsValidToken 验证有效期内的首次校验成功，并标记为已使用。
 func TestVerifyAcceptsValidToken(t *testing.T) {
 	store := mustStore(t)
 	if err := store.Issue("token-1", time.Hour, base()); err != nil {
@@ -16,6 +16,9 @@ func TestVerifyAcceptsValidToken(t *testing.T) {
 	}
 	if err := store.Verify("token-1", base().Add(time.Minute)); err != nil {
 		t.Fatalf("Verify() error = %v, want nil", err)
+	}
+	if err := store.Verify("token-1", base().Add(time.Minute)); !errors.Is(err, domain.ErrTokenAlreadyUsed) {
+		t.Fatalf("Verify() after success error = %v, want %v", err, domain.ErrTokenAlreadyUsed)
 	}
 }
 
@@ -51,11 +54,14 @@ func TestVerifyRejectsExpiredTokenAndKeepsUnused(t *testing.T) {
 	}
 }
 
-// TestVerifyRejectsUnknownToken 验证不存在的令牌被拒绝。
+// TestVerifyRejectsUnknownToken 验证不存在的令牌被拒绝，且拒绝不创建记录。
 func TestVerifyRejectsUnknownToken(t *testing.T) {
 	store := mustStore(t)
 	if err := store.Verify("missing", base()); !errors.Is(err, domain.ErrTokenNotFound) {
 		t.Fatalf("Verify(missing) error = %v, want %v", err, domain.ErrTokenNotFound)
+	}
+	if err := store.Issue("missing", time.Hour, base()); err != nil {
+		t.Fatalf("Issue(missing) after rejected verify error = %v, want nil", err)
 	}
 }
 

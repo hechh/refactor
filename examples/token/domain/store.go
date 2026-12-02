@@ -27,6 +27,7 @@ type record struct {
 }
 
 // Store 是一次性令牌聚合根，守护标识唯一、有效期与单次使用的不变量。
+// 必须通过 NewStore 创建；零值不能使用。
 type Store struct {
 	tokens map[string]record
 }
