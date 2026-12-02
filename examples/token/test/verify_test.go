@@ -42,6 +42,9 @@ func TestVerifyRejectsExpiredTokenAndKeepsUnused(t *testing.T) {
 	if err := store.Verify("token-1", expiresAt); !errors.Is(err, domain.ErrTokenExpired) {
 		t.Fatalf("Verify(到期时刻) error = %v, want %v", err, domain.ErrTokenExpired)
 	}
+	if err := store.Verify("token-1", expiresAt.Add(time.Second)); !errors.Is(err, domain.ErrTokenExpired) {
+		t.Fatalf("Verify(到期之后) error = %v, want %v", err, domain.ErrTokenExpired)
+	}
 	// 若过期拒绝错误地消耗了令牌，这里会返回已使用；成功即证明拒绝未改状态。
 	if err := store.Verify("token-1", base().Add(time.Minute)); err != nil {
 		t.Fatalf("Verify(过期拒绝后) error = %v, want nil", err)
