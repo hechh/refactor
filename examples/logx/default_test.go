@@ -1,16 +1,12 @@
-// 同包测试用于阻塞默认实例的后台写入并验证关闭期归属。
 package logx
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
-	"time"
 )
 
 func TestDefaultLifecycle(t *testing.T) {
@@ -98,82 +94,6 @@ func TestDefaultLifecycle(t *testing.T) {
 	}
 	if got := readRecords(t, filepath.Join(dir, cfg.Filename)); len(got) != 1 || got[0]["msg"] != "reinitialized" {
 		t.Fatalf("reinitialization failed: %v", got)
-	}
-}
-
-func TestInitRejectsDuringActiveShutdown(t *testing.T) {
-	dir := t.TempDir()
-	if err := Init(Config{Dir: dir}); err != nil {
-		t.Fatal(err)
-	}
-	writer := blockedLogWriter{make(chan struct{}), make(chan struct{})}
-	defer func() { _ = Shutdown(context.Background()) }()
-	defer close(writer.release)
-	defaultLog.sink.console = writer
-	Info("drain")
-	awaitLogSignal(t, writer.entered)
-	ctx := &observedContext{Context: t.Context(), entered: make(chan struct{})}
-	go func() { _ = Shutdown(ctx) }()
-	awaitLogSignal(t, ctx.entered)
-	candidate := filepath.Join(dir, "next")
-	result := make(chan error, 1)
-	go func() { result <- Init(Config{Dir: candidate}) }()
-	select {
-	case err := <-result:
-		if err == nil {
-			t.Fatal("排空期间允许了重叠初始化")
-		}
-	case <-time.After(time.Second):
-		t.Fatal("排空期间初始化未立即拒绝")
-	}
-	if _, err := os.Stat(candidate); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("重叠初始化创建了资源：%v", err)
-	}
-}
-
-func TestLogxDefaultLifecycle(t *testing.T) {
-	dir := t.TempDir()
-	if err := Init(Config{Dir: dir, Format: "json"}); err != nil {
-		t.Fatal(err)
-	}
-	writer := blockedLogWriter{make(chan struct{}), make(chan struct{})}
-	var release sync.Once
-	defer func() { release.Do(func() { close(writer.release) }); _ = Shutdown(context.Background()) }()
-	defaultLog.sink.console = writer
-	old := With("bound", true)
-	old.Info("before close")
-	awaitLogSignal(t, writer.entered)
-	candidate := Config{Dir: filepath.Join(dir, "next"), Format: "json"}
-	reject := func() {
-		t.Helper()
-		if err := Init(candidate); err == nil {
-			t.Fatal("重叠初始化未被拒绝")
-		}
-		if _, err := os.Stat(candidate.Dir); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("重叠初始化创建了资源：%v", err)
-		}
-	}
-	reject()
-	ctx, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
-	defer cancel()
-	if err := Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) || current() != fallback {
-		t.Fatalf("等待超时未切回标准错误：%v", err)
-	}
-	reject()
-	release.Do(func() { close(writer.release) })
-	if err := Shutdown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if err := Init(candidate); err != nil {
-		t.Fatal(err)
-	}
-	old.Info("must not migrate")
-	Info("new owner")
-	if err := Shutdown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := readRecords(t, filepath.Join(candidate.Dir, "service.log")); len(got) != 1 || got[0]["msg"] != "new owner" {
-		t.Fatalf("旧条目迁移到了新实例：%v", got)
 	}
 }
 

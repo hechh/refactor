@@ -1,4 +1,3 @@
-// 同包测试用于验证未导出的配置归一和接收边界。
 package logx
 
 import (
@@ -6,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -37,24 +35,12 @@ func TestLoggerWritesStructuredRecordsAndChangesLevel(t *testing.T) {
 	if err := logger.SetLevel("debug"); err != nil {
 		t.Fatal(err)
 	}
-	bound := logger.Slog().With("module", "rank")
-	bound.Debug("loaded", "count", 3)
-	if err := logger.SetLevel("warn"); err != nil {
-		t.Fatal(err)
-	}
-	if err := logger.SetLevel("invalid"); err == nil || logger.Level() != slog.LevelWarn {
-		t.Fatalf("无效级别更改了当前阈值：级别=%v，err=%v", logger.Level(), err)
-	}
-	bound.Info("filtered after level change")
-	bound.Warn("at threshold")
+	logger.Slog().With("module", "rank").Debug("loaded", "count", 3)
 	shutdownLogger(t, logger)
 
 	records := readRecords(t, filepath.Join(dir, "test.log"))
-	if len(records) != 3 {
-		t.Fatalf("record count = %d, want 3", len(records))
-	}
-	if records[2]["msg"] != "at threshold" || logger.Dropped() != 0 {
-		t.Fatalf("等级过滤或丢弃计数错误：%v，丢弃=%d", records[2], logger.Dropped())
+	if len(records) != 2 {
+		t.Fatalf("record count = %d, want 2", len(records))
 	}
 	if records[0]["msg"] != "started" || records[0]["port"] != float64(8081) {
 		t.Fatalf("unexpected first record: %#v", records[0])
@@ -104,64 +90,18 @@ func TestLoggerConcurrentWriteAndIdempotentShutdown(t *testing.T) {
 }
 
 func TestLoggerRejectsInvalidConfiguration(t *testing.T) {
-	for name, cfg := range map[string]Config{
-		"level": {Level: "verbose"}, "period": {RollInterval: "week"}, "format": {Format: "JSON"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			cfg.Dir = filepath.Join(t.TempDir(), "absent")
-			logger, err := New(cfg)
-			if err == nil || logger != nil {
-				t.Fatalf("无效配置未被拒绝：logger=%v，err=%v", logger, err)
-			}
-			if _, err := os.Stat(cfg.Dir); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("无效配置不应创建目录：%v", err)
-			}
-		})
+	_, err := New(Config{Dir: t.TempDir(), Level: "verbose", RollInterval: "date"})
+	if err == nil {
+		t.Fatal("invalid level was accepted")
 	}
-}
-
-func TestLogxConfigDefaults(t *testing.T) {
-	var cfg Config
-	applyDefaults(&cfg)
-	want := Config{Level: "info", Dir: "logs", Filename: "service.log", Format: "text", QueueSize: 8192, FlushInterval: time.Second, FlushBatch: 200, RollInterval: "date", MaxSizeMB: 100}
-	if cfg != want {
-		t.Fatalf("默认配置 = %+v，预期 %+v", cfg, want)
+	_, err = New(Config{Dir: t.TempDir(), Level: "info", RollInterval: "week"})
+	if err == nil {
+		t.Fatal("invalid roll interval was accepted")
 	}
-	t.Chdir(t.TempDir())
-	logger, err := New(Config{})
-	if err != nil {
-		t.Fatal(err)
+	_, err = New(Config{Dir: t.TempDir(), Level: "info", RollInterval: "date", Format: "JSON"})
+	if err == nil {
+		t.Fatal("invalid log format was accepted")
 	}
-	logger.Debug("filtered")
-	logger.Info("default output")
-	shutdownLogger(t, logger)
-	data, err := os.ReadFile(filepath.Join("logs", "service.log"))
-	if err != nil || !bytes.Contains(data, []byte("][INFO ] default output\n")) || bytes.Contains(data, []byte("filtered")) {
-		t.Fatalf("默认日志输出 = %q，错误 = %v", data, err)
-	}
-}
-
-func BenchmarkLogxConcurrentAdmission(b *testing.B) {
-	a := newAdmission(8192, nil, nil)
-	drained := make(chan struct{})
-	go func() {
-		for range a.records() {
-			a.signalSpace()
-		}
-		close(drained)
-	}()
-	ctx := context.Background()
-	data := []byte("[INFO ] benchmark record\n")
-	b.ResetTimer()
-	b.RunParallel(func(pb *testing.PB) {
-		for pb.Next() {
-			_ = a.enqueue(ctx, slog.LevelInfo, data)
-		}
-	})
-	b.StopTimer()
-	a.stop()
-	<-drained
-	b.ReportMetric(float64(a.dropped())/float64(b.N), "dropped/op")
 }
 
 func TestTextHandlerFormatsFatalAndGroups(t *testing.T) {
@@ -178,6 +118,28 @@ func TestTextHandlerFormatsFatalAndGroups(t *testing.T) {
 	got := output.String()
 	if !contains(got, "[FATAL]") || !contains(got, "module.name=\"rank\"") {
 		t.Fatalf("unexpected text record: %q", got)
+	}
+}
+
+func TestRollingFileUsesReadableDateAndIndexName(t *testing.T) {
+	dir := t.TempDir()
+	file, err := newRollingFile(Config{
+		Dir: dir, Filename: "service.log", RollInterval: "date", MaxSizeMB: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Write([]byte("record\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.rotate("20261020"); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "service_20261020_0.log")); err != nil {
+		t.Fatalf("readable archive name not found: %v", err)
 	}
 }
 

@@ -1,10 +1,11 @@
-// 同包测试用于注入未导出的接收与文件故障。
 package logx
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,18 +15,18 @@ import (
 )
 
 func TestQueueOverflowCancellationAndClosed(t *testing.T) {
-	l := &Logger{a: newAdmission(1, nil, nil)}
-	_ = l.a.enqueue(t.Context(), slog.LevelInfo, nil)
-	if err := l.a.enqueue(t.Context(), slog.LevelInfo, []byte("drop")); err != nil || l.Dropped() != 1 {
+	l := &Logger{queue: make(chan record, 1)}
+	l.queue <- record{}
+	if err := l.enqueue(t.Context(), slog.LevelInfo, []byte("drop")); err != nil || l.Dropped() != 1 {
 		t.Fatal("low-level drop", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := l.a.enqueue(ctx, slog.LevelError, []byte("cancelled")); !errors.Is(err, context.Canceled) || l.Dropped() != 2 {
+	if err := l.enqueue(ctx, slog.LevelError, []byte("cancelled")); !errors.Is(err, context.Canceled) || l.Dropped() != 2 {
 		t.Fatal("cancelled error was not counted", err, l.Dropped())
 	}
-	l.a.stop()
-	if err := l.a.enqueue(t.Context(), slog.LevelInfo, nil); err == nil {
+	l.closed = true
+	if err := l.enqueue(t.Context(), slog.LevelInfo, nil); err == nil {
 		t.Fatal("enqueue after shutdown")
 	}
 }
@@ -37,11 +38,11 @@ func TestSinkRecoversWithoutLosingPendingBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{Dir: dir, Filename: "service.log", Format: "text", FlushBatch: 100, FlushInterval: time.Hour, RollInterval: "date"}
-	f, err := openRollingFile(cfg, time.Now())
+	f, err := newRollingFile(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink, err := newLogSink(cfg, f, time.Now())
+	sink, err := newLogSink(cfg, f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,27 +72,125 @@ func TestSinkRecoversWithoutLosingPendingBytes(t *testing.T) {
 	if sink.buffer.Len() != 0 || sink.pending != 0 || sink.failureActive {
 		t.Fatal("sink did not recover")
 	}
-	data, err := os.ReadFile(filepath.Join(cfg.Dir, cfg.Filename))
+	data, err := os.ReadFile(f.path)
 	if err != nil || string(data) != "pending\n" {
 		t.Fatal(string(data), err)
+	}
+}
+
+func TestRotationCompressionCleanupAndFailureRecovery(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{Dir: dir, Filename: "service.log", MaxSizeMB: 1, RollInterval: "hour", Compress: true, MaxBackups: 2, MaxAgeDays: 1}
+	f, err := newRollingFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write([]byte("original\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.rotate("2026010101"); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(dir, "service_2026010101_0.log.gz")
+	input, err := os.Open(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz, err := gzip.NewReader(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(gz)
+	_ = gz.Close()
+	_ = input.Close()
+	if err != nil || string(data) != "original\n" {
+		t.Fatal("compressed data", err)
+	}
+	for i, name := range []string{"service_old_1.log", "service_recent_1.log", "service_recent_2.log", "service_recent_3.log"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		when := time.Now().Add(-time.Duration(10-i) * time.Hour)
+		if i == 0 {
+			when = time.Now().Add(-48 * time.Hour)
+		}
+		if err := os.Chtimes(path, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "service_old_1.log")); !os.IsNotExist(err) {
+		t.Fatal("expired backup retained")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backups := 0
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "service_") {
+			backups++
+		}
+	}
+	if backups != 2 {
+		t.Fatal("backup count", backups)
+	}
+	if _, err := f.Write([]byte("before")); err != nil {
+		t.Fatal(err)
+	}
+	originalDir := f.dir
+	block := filepath.Join(dir, "not-directory")
+	if err := os.WriteFile(block, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f.dir = block
+	if err := f.rotate("failure"); err == nil {
+		t.Fatal("invalid archive directory accepted")
+	}
+	f.dir = originalDir
+	if _, err := f.Write([]byte("after")); err != nil {
+		t.Fatal("rotation failure left active file unusable", err)
+	}
+	if periodKey(time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC), "hour") != "2026010203" {
+		t.Fatal("hour period")
+	}
+}
+
+func TestCompressionFailureDoesNotLeavePartialArchive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "directory")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := compressFile(path); err == nil {
+		t.Fatal("directory compression succeeded")
+	}
+	if _, err := os.Stat(path + ".gz"); !os.IsNotExist(err) {
+		t.Fatal("partial gzip retained")
+	}
+	if err := compressFile(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatal("missing source")
 	}
 }
 
 func TestDroppedFormatLevelsAndTextValues(t *testing.T) {
 	for _, format := range []string{"text", "json"} {
 		cfg := Config{Dir: t.TempDir(), Filename: "service.log", Format: format, FlushBatch: 1, FlushInterval: time.Hour, RollInterval: "date"}
-		f, err := openRollingFile(cfg, time.Now())
+		f, err := newRollingFile(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := newLogSink(cfg, f, time.Now())
+		s, err := newLogSink(cfg, f)
 		if err != nil {
 			t.Fatal(err)
 		}
 		s.reportDropped(0)
 		s.reportDropped(3)
 		s.close()
-		data, err := os.ReadFile(filepath.Join(cfg.Dir, cfg.Filename))
+		data, err := os.ReadFile(f.path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,32 +223,30 @@ func TestSinkPeriodAndSizeRotation(t *testing.T) {
 	for _, periodChange := range []bool{false, true} {
 		t.Run(map[bool]string{false: "size", true: "date"}[periodChange], func(t *testing.T) {
 			cfg := Config{Dir: t.TempDir(), Filename: "service.log", MaxSizeMB: 1, RollInterval: "date", FlushBatch: 1}
-			now := time.Date(2026, 12, 31, 23, 0, 0, 0, time.Local)
-			f, err := openRollingFile(cfg, now)
+			f, err := newRollingFile(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
-			s, err := newLogSink(cfg, f, now)
+			s, err := newLogSink(cfg, f)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer s.close()
-			s.now = func() time.Time { return now }
 			payload := []byte("previous\n")
 			if !periodChange {
 				payload = bytes.Repeat([]byte("x"), 1<<20)
 			}
 			s.write(record{data: payload})
-			oldPeriod := now.Format("20060102")
+			oldPeriod := f.date
 			if periodChange {
-				now = now.Add(time.Hour)
+				s.period = "20000101"
 			}
 			s.write(record{data: []byte("current\n")})
 			archived, err := os.ReadFile(filepath.Join(cfg.Dir, "service_"+oldPeriod+"_0.log"))
 			if err != nil || !bytes.Equal(archived, payload) {
 				t.Fatalf("archive length = %d, error = %v", len(archived), err)
 			}
-			current, err := os.ReadFile(filepath.Join(cfg.Dir, cfg.Filename))
+			current, err := os.ReadFile(f.path)
 			if err != nil || string(current) != "current\n" {
 				t.Fatalf("current = %q, error = %v", current, err)
 			}
@@ -167,11 +264,11 @@ func TestStaleLogIsRotatedOnStartup(t *testing.T) {
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
-	f, err := openRollingFile(cfg, time.Now())
+	f, err := newRollingFile(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := newLogSink(cfg, f, time.Now())
+	s, err := newLogSink(cfg, f)
 	if err != nil {
 		_ = f.Close()
 		t.Fatal(err)
