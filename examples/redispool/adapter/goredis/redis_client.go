@@ -23,18 +23,6 @@ func New() *Client {
 	return new(Client)
 }
 
-// handleRedisError 将 redis.Nil 转换为 nil，避免上层误判
-func handleRedisError(err error) error {
-	if err == nil || err == redis.Nil {
-		return nil
-	}
-	return fmt.Errorf("redis error: %w", err)
-}
-
-func normalizeResult[T any](value T, err error) (T, error) {
-	return value, handleRedisError(err)
-}
-
 func (d *Client) UniqueId() uint32 { return d.uuid }
 
 // Init replaces the connection only after the new one answers Ping.
@@ -43,12 +31,9 @@ func (d *Client) Init(cfg *redispool.Config) error {
 	if cfg == nil {
 		return fmt.Errorf("redis: nil config")
 	}
-	next := redis.NewClient(redisOptions(cfg))
-	ctx, cancel := context.WithTimeout(d.Ctx(), 5*time.Second)
-	defer cancel()
-	if err := next.Ping(ctx).Err(); err != nil {
-		_ = next.Close()
-		return fmt.Errorf("redis ping: %w", err)
+	next, err := openRedis(d.Ctx(), redisOptions(cfg))
+	if err != nil {
+		return err
 	}
 
 	previous := d.Client
@@ -61,6 +46,17 @@ func (d *Client) Init(cfg *redispool.Config) error {
 		_ = previous.Close()
 	}
 	return nil
+}
+
+func openRedis(ctx context.Context, options *redis.Options) (*redis.Client, error) {
+	client := redis.NewClient(options)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := client.Ping(ctx).Err(); err != nil {
+		_ = client.Close()
+		return nil, fmt.Errorf("redis ping: %w", err)
+	}
+	return client, nil
 }
 
 func redisOptions(cfg *redispool.Config) *redis.Options {
@@ -90,22 +86,6 @@ func (d *Client) Close() error {
 		return nil
 	}
 	return handleRedisError(d.Client.Close())
-}
-
-// GetRealKey 获取带前缀的key（供各领域操作使用）
-func (c *Client) GetRealKey(key string) string {
-	if c.prefix == "" {
-		return key
-	}
-	return c.prefix + "_" + key
-}
-
-func (d *Client) realKeys(keys []string) []string {
-	prefixed := make([]string, len(keys))
-	for i, key := range keys {
-		prefixed[i] = d.GetRealKey(key)
-	}
-	return prefixed
 }
 
 // Ctx 返回默认context（供内部使用）

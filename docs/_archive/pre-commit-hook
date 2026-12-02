@@ -1,0 +1,3 @@
+#!/bin/sh
+# 提交前门禁：规范链接、工件章节、测试位置、各模块 go test 证据。
+exec go run ./tools/checkguard

@@ -32,41 +32,49 @@ func (p *RedisPool) Init(cfgs map[string]*Config) error {
 
 	staged, err := p.stageClients(cfgs)
 	if err != nil {
+		closeClients(staged)
 		return err
 	}
-	closeClients(p.publishClients(staged))
+	for _, client := range p.publishClients(staged) {
+		_ = client.Close()
+	}
 	return nil
 }
 
+// stageClients returns only clients whose Init succeeded, even on failure.
+// The factory's clients own their own cleanup on Init failure.
 func (p *RedisPool) stageClients(cfgs map[string]*Config) (map[string]IClient, error) {
 	staged := make(map[string]IClient, len(cfgs))
 	for name, cfg := range cfgs {
 		if cfg == nil {
-			closeClients(staged)
-			return nil, fmt.Errorf("redispool: nil config for %q", name)
+			return staged, fmt.Errorf("redispool: nil config for %q", name)
 		}
 		client := p.newClient()
 		if err := client.Init(cfg); err != nil {
-			closeClients(staged)
-			return nil, err
+			return staged, err
 		}
 		staged[name] = client
 	}
 	return staged, nil
 }
 
-// publishClients takes ownership of staged and returns any clients it displaced.
-func (p *RedisPool) publishClients(staged map[string]IClient) map[string]IClient {
+// publishClients transfers the batch to the pool and returns the displaced clients.
+func (p *RedisPool) publishClients(staged map[string]IClient) []IClient {
 	p.clientsMu.Lock()
 	defer p.clientsMu.Unlock()
 	if p.clients == nil {
 		p.clients = staged
 		return nil
 	}
+
+	var displaced []IClient
 	for name, client := range staged {
-		staged[name], p.clients[name] = p.clients[name], client
+		if previous := p.clients[name]; previous != nil {
+			displaced = append(displaced, previous)
+		}
+		p.clients[name] = client
 	}
-	return staged
+	return displaced
 }
 
 // Close removes the clients from lookup and closes each of them once.

@@ -9,11 +9,14 @@ import (
 
 // IClient is the Redis adapter contract used by the pool and its callers.
 type IClient interface {
-	UniqueId() uint32
+	// Init must clean up its own failed attempt; the pool closes successfully initialized clients.
 	Init(cfg *Config) error
 	Close() error
+
+	UniqueId() uint32
 	GetRealKey(key string) string
 	Ctx() context.Context
+
 	Pipeline() redis.Pipeliner
 	TxPipeline() redis.Pipeliner
 	Run(script *redis.Script, key string, values ...any) (any, error)

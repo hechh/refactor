@@ -55,13 +55,9 @@ func (d *Client) MSet(args ...any) error {
 	if len(args) == 0 {
 		return nil
 	}
-	realArgs := make([]any, len(args))
-	for i, arg := range args {
-		if i%2 == 0 {
-			realArgs[i] = d.GetRealKey(arg.(string))
-		} else {
-			realArgs[i] = arg
-		}
+	realArgs := append([]any(nil), args...)
+	for i := 0; i < len(realArgs); i += 2 {
+		realArgs[i] = d.GetRealKey(realArgs[i].(string))
 	}
 	return handleRedisError(d.Client.MSet(d.Ctx(), realArgs...).Err())
 }
