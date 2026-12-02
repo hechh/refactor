@@ -2,10 +2,12 @@ package logx
 
 import (
 	"compress/gzip"
+	"crypto/rand"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type archiveTemp interface {
@@ -22,13 +24,22 @@ type gzipOps struct {
 
 func localGzipOps() gzipOps {
 	return gzipOps{
-		open: func(path string) (io.ReadCloser, error) { return os.Open(path) },
-		createTemp: func(dir, pattern string) (archiveTemp, error) {
-			return os.CreateTemp(dir, pattern)
-		},
-		rename: os.Rename,
-		remove: os.Remove,
+		open:       func(path string) (io.ReadCloser, error) { return os.Open(path) },
+		createTemp: createArchiveTemp,
+		rename:     os.Rename,
+		remove:     os.Remove,
 	}
+}
+
+func createArchiveTemp(dir, pattern string) (archiveTemp, error) {
+	for range 10 {
+		path := filepath.Join(dir, strings.Replace(pattern, "*", rand.Text(), 1))
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
+		if !errors.Is(err, os.ErrExist) {
+			return f, err
+		}
+	}
+	return nil, os.ErrExist
 }
 
 func compressFile(path string, ops gzipOps) error {

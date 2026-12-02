@@ -37,17 +37,24 @@ func Init(cfg Config) error {
 // Stop business workers first. Independent New instances are unaffected.
 func Shutdown(ctx context.Context) error {
 	defaultMu.Lock()
-	defer defaultMu.Unlock()
-	if defaultLog == nil {
+	l := defaultLog
+	if l == nil {
+		defaultMu.Unlock()
 		return nil
 	}
 	defaultEntry.Store(nil)
-	err := defaultLog.Shutdown(ctx)
+	defaultMu.Unlock()
+
+	err := l.Shutdown(ctx)
 	select {
-	case <-defaultLog.done:
-		defaultLog = nil
+	case <-l.done:
+		defaultMu.Lock()
+		if defaultLog == l {
+			defaultLog = nil
+		}
+		defaultMu.Unlock()
 	default:
-		// Keep ownership after a timeout so a later Shutdown can finish waiting.
+		// 等待超时后仍保留默认实例，供后续调用继续等待。
 	}
 	return err
 }

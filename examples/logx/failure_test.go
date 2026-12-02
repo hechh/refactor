@@ -304,6 +304,36 @@ func TestLogxArchiveFailure(t *testing.T) {
 	}
 }
 
+func TestLogxGzipKeepsArchiveCreationMode(t *testing.T) {
+	dir := t.TempDir()
+	reference := filepath.Join(dir, "reference")
+	f, err := os.Create(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.Stat(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "archive.log")
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := compressFile(path, localGzipOps()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.Stat(path + ".gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode().Perm() != want.Mode().Perm() {
+		t.Fatalf("gzip 权限 = %o，预期 %o", got.Mode().Perm(), want.Mode().Perm())
+	}
+}
+
 func TestCompressionFailureDoesNotLeavePartialArchive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "directory")
 	if err := os.Mkdir(path, 0700); err != nil {

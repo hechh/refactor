@@ -165,6 +165,45 @@ func awaitLogSignal(t *testing.T, signal <-chan struct{}) {
 	}
 }
 
+func TestLogxAdmissionNoWaiterSignalDoesNotLock(t *testing.T) {
+	a := newAdmission(1, nil, nil)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	done := make(chan struct{})
+	go func() { a.signalSpace(); close(done) }()
+	awaitLogSignal(t, done)
+}
+
+func TestLogxAdmissionExpiredWaitDoesNotTakeNewSpace(t *testing.T) {
+	for range 64 {
+		var stderr bytes.Buffer
+		expired := make(chan time.Time, 1)
+		entered, release := make(chan struct{}), make(chan struct{})
+		a := newAdmission(1, &stderr, func() (<-chan time.Time, func()) {
+			close(entered)
+			<-release
+			return expired, func() {}
+		})
+		_ = a.enqueue(t.Context(), slog.LevelInfo, []byte("first"))
+		result := make(chan error, 1)
+		go func() { result <- a.enqueue(t.Context(), slog.LevelWarn, []byte("expired")) }()
+		awaitLogSignal(t, entered)
+		expired <- time.Unix(1, 0)
+		<-a.records()
+		a.signalSpace()
+		close(release)
+		select {
+		case err := <-result:
+			if err != nil || a.dropped() != 1 || stderr.String() != "expired" || len(a.queue) != 0 {
+				t.Fatalf("等待到期后仍占用空位：%v，丢弃=%d，回退=%q", err, a.dropped(), stderr.String())
+			}
+		case <-time.After(time.Second):
+			t.Fatal("到期的接收未结束")
+		}
+		a.stop()
+	}
+}
+
 func TestLogxAdmission(t *testing.T) {
 	for _, name := range []string{"low", "space", "cancel", "expiry", "stop_while_waiting", "blocked_fallback"} {
 		t.Run(name, func(t *testing.T) {

@@ -101,6 +101,36 @@ func TestDefaultLifecycle(t *testing.T) {
 	}
 }
 
+func TestInitRejectsDuringActiveShutdown(t *testing.T) {
+	dir := t.TempDir()
+	if err := Init(Config{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	writer := blockedLogWriter{make(chan struct{}), make(chan struct{})}
+	defer func() { _ = Shutdown(context.Background()) }()
+	defer close(writer.release)
+	defaultLog.sink.console = writer
+	Info("drain")
+	awaitLogSignal(t, writer.entered)
+	ctx := &observedContext{Context: t.Context(), entered: make(chan struct{})}
+	go func() { _ = Shutdown(ctx) }()
+	awaitLogSignal(t, ctx.entered)
+	candidate := filepath.Join(dir, "next")
+	result := make(chan error, 1)
+	go func() { result <- Init(Config{Dir: candidate}) }()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("排空期间允许了重叠初始化")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("排空期间初始化未立即拒绝")
+	}
+	if _, err := os.Stat(candidate); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("重叠初始化创建了资源：%v", err)
+	}
+}
+
 func TestLogxDefaultLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	if err := Init(Config{Dir: dir, Format: "json"}); err != nil {
