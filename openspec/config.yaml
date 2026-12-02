@@ -6,8 +6,6 @@ context: |
   验收前必须运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`，退出码必须为 0；
   检查器只覆盖可机械判定的子集，判断型规则仍由评审与验收报告负责。
   规范的「已读」只在同一会话内可复用；跨会话或上下文压缩后必须重读。
-  Superpowers 的 bash 助手需要 Git for Windows 的 bash（本机为 C:\Program Files\Git\bin\bash.exe）；
-  系统 PATH 上的 `bash` 指向 WSL 桩时不可用。
 
 operations:
   apply:

@@ -1,4 +1,4 @@
-// 本文件为白盒测试：需要访问包内未导出的写入、轮转与重试状态，按 code-standards §2 的例外保留在包内。
+// 本文件为白盒测试：与同包测试共享未导出的测试助手（readRecords、assertSource），按 code-standards §2 的例外保留在包内。
 package logx
 
 import (

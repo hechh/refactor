@@ -89,7 +89,7 @@ func checkTests(root string) ([]Violation, error) {
 			if !strings.HasSuffix(file, "_test.go") {
 				continue
 			}
-			if strings.Contains(filepath.ToSlash(file), "/test/") {
+			if isModuleTestDir(file) {
 				continue
 			}
 
@@ -257,11 +257,8 @@ func checkTaskDocument(path string, content string) []Violation {
 	}
 
 	required := []string{"**规范：**", "**边界：**", "**执行约束：**", "**上下文与交接：**"}
-	for position, start := range taskIndexes {
-		end := len(lines)
-		if position+1 < len(taskIndexes) {
-			end = taskIndexes[position+1]
-		}
+	for _, start := range taskIndexes {
+		end := nextHeadingIndex(lines, start+1)
 		block := strings.Join(lines[start:end], "\n")
 		for _, marker := range required {
 			if !strings.Contains(block, marker) {
@@ -285,7 +282,7 @@ func checkTaskDocument(path string, content string) []Violation {
 	}
 	if contractIndex < 0 {
 		violations = append(violations, Violation{Path: path, Line: 1, Rule: "R3", Message: "缺少 `## 契约验证清单`"})
-	} else if !hasContractRow(lines[contractIndex:]) {
+	} else if !hasContractDataRow(lines[contractIndex+1 : nextHeadingIndex(lines, contractIndex+1)]) {
 		violations = append(violations, Violation{
 			Path: path, Line: contractIndex + 1, Rule: "R3",
 			Message: "契约验证清单没有数据行",
@@ -297,20 +294,63 @@ func checkTaskDocument(path string, content string) []Violation {
 	return violations
 }
 
-// hasContractRow 判断表格是否有表头与分隔行之外的数据行。
-func hasContractRow(lines []string) bool {
-	dataRows := 0
+// nextHeadingIndex 返回 from 起第一个二级或三级标题的行号，没有则返回行数。
+func nextHeadingIndex(lines []string, from int) int {
+	for index := from; index < len(lines); index++ {
+		if strings.HasPrefix(lines[index], "## ") || strings.HasPrefix(lines[index], "### ") {
+			return index
+		}
+	}
+	return len(lines)
+}
+
+// hasContractDataRow 判断表格是否有表头与分隔行之外、且为六列的数据行。
+func hasContractDataRow(lines []string) bool {
+	seenHeader := false
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if !strings.HasPrefix(trimmed, "|") {
 			continue
 		}
-		if strings.Contains(trimmed, ":---") || strings.Contains(trimmed, "---:") {
+		if !seenHeader {
+			seenHeader = true
 			continue
 		}
-		dataRows++
+		cells := strings.Split(strings.Trim(trimmed, "|"), "|")
+		if isSeparatorCells(cells) {
+			continue
+		}
+		if len(cells) == 6 {
+			return true
+		}
 	}
-	return dataRows >= 2
+	return false
+}
+
+// isSeparatorCells 判断表格分隔行的所有单元格是否只由分隔符组成。
+func isSeparatorCells(cells []string) bool {
+	for _, cell := range cells {
+		trimmed := strings.TrimSpace(cell)
+		if trimmed == "" {
+			return false
+		}
+		for _, character := range trimmed {
+			if character != '-' && character != ':' && character != ' ' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// isModuleTestDir 判断路径中是否包含名为 test 的目录段。
+func isModuleTestDir(file string) bool {
+	for _, segment := range strings.Split(filepath.ToSlash(file), "/") {
+		if segment == "test" {
+			return true
+		}
+	}
+	return false
 }
 
 // collectGoFiles 收集 root 下需要检查的 go 文件（跳过忽略目录）。
