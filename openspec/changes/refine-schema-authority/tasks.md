@@ -10,7 +10,7 @@
 **上下文与交接：** 先读本变更的 proposal.md、design.md 与 `openspec/schemas/ddd-gates/schema.yaml`；从仓库根执行命令；回填契约清单。已掌握且未变的输入可复用，执行前仅补读缺失或更新的相关内容。
 
 - [x] 1.1 删除 `schema.yaml` apply 指令中的检查器命令；删除 tasks 指令末尾的示例代码块并改为指向 `templates/tasks.md`；把验收任务里的命令改为引用 `config.yaml` 的约定。命令 `openspec validate refine-schema-authority --strict`，预期通过；用 `Select-String` 确认 apply 指令不再含 `rulescheck`。
-- [ ] 1.2 用 `openspec instructions tasks --change refine-schema-authority --json` 核对返回的 `template` 仍包含四段正文与契约清单，`instruction` 不再包含示例代码块。命令 `go run ./tools/rulescheck/cmd/rulescheck -root .`，预期 `rulescheck: no violations`。
+- [x] 1.2 用 `openspec instructions tasks --change refine-schema-authority --json` 核对返回的 `template` 仍包含四段正文与契约清单，`instruction` 不再包含示例代码块。命令 `go run ./tools/rulescheck/cmd/rulescheck -root .`，预期 `rulescheck: no violations`。
 
 ## 2. 文档同步
 
