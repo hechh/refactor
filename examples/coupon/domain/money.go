@@ -16,9 +16,9 @@ type Money struct {
 }
 
 // NewMoney 创建金额值对象，拒绝负数金额与空或仅空白的币种。
-// 币种在存储前去除首尾空白，使 " CNY " 与 "CNY" 表示同一币种。
+// 币种在存储前去除首尾空白并统一大写，使 " cny "、"cny" 与 "CNY" 表示同一币种。
 func NewMoney(cents int64, currency string) (Money, error) {
-	currency = strings.TrimSpace(currency)
+	currency = strings.ToUpper(strings.TrimSpace(currency))
 	if cents < 0 || currency == "" {
 		return Money{}, ErrInvalidMoney
 	}

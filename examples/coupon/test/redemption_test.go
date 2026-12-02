@@ -77,6 +77,14 @@ func TestRedeemReturnsDiscountAndPayable(t *testing.T) {
 			wantDiscount:  faceValueCents,
 			wantPayable:   thresholdCents - faceValueCents,
 		},
+		{
+			name:          "订单币种小写视为同币种",
+			faceValue:     faceValueCents,
+			orderCents:    thresholdCents,
+			orderCurrency: "cny",
+			wantDiscount:  faceValueCents,
+			wantPayable:   thresholdCents - faceValueCents,
+		},
 	}
 
 	for _, testCase := range cases {
@@ -222,6 +230,9 @@ func TestRedeemChecksRejectionReasonsInSpecifiedOrder(t *testing.T) {
 		_, err := coupon.Redeem(mustMoney(t, thresholdCents, otherCurrency), expiresAt().Add(time.Second))
 		if !errors.Is(err, domain.ErrCouponAlreadyUsed) {
 			t.Fatalf("重复核销 error = %v, want %v", err, domain.ErrCouponAlreadyUsed)
+		}
+		if !coupon.Used() {
+			t.Fatalf("重复核销后 Used() = false, want true")
 		}
 	})
 

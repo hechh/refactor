@@ -29,7 +29,7 @@ func TestNewMoneyRejectsInvalidInput(t *testing.T) {
 }
 
 // TestNewMoneyKeepsCentsAndCurrency 验证金额构造保留最小货币单位与币种；
-// 币种在存储前去除首尾空白，零金额属于合法边界。
+// 币种在存储前去除首尾空白并统一大写，零金额属于合法边界。
 func TestNewMoneyKeepsCentsAndCurrency(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -41,6 +41,8 @@ func TestNewMoneyKeepsCentsAndCurrency(t *testing.T) {
 		{name: "一分金额", cents: 1, currency: "CNY", wantCurrency: "CNY"},
 		{name: "其他币种大额", cents: 999_999_999, currency: "USD", wantCurrency: "USD"},
 		{name: "前后空格币种", cents: 100, currency: " CNY ", wantCurrency: "CNY"},
+		{name: "小写币种统一大写", cents: 100, currency: "cny", wantCurrency: "CNY"},
+		{name: "前后空格且小写币种", cents: 100, currency: " cny ", wantCurrency: "CNY"},
 	}
 
 	for _, testCase := range cases {
