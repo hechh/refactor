@@ -2,10 +2,10 @@ schema: ddd-gates
 
 context: |
   .agents/rules/ 是工程规范的权威；OpenSpec 规格是本次业务行为与验收条件的权威。
-  AGENTS.md 提供执行入口，schema 与模板定义制品结构；同一变更的 tasks.md 是唯一执行计划。
-  验收前必须运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`，退出码必须为 0；
+  AGENTS.md 只定义规范触发与读取要求；schema 与模板定义制品结构。
+  原 tasks.md 的使用、交接与验收前置按 .agents/rules/AI执行规范.md §4 执行。
+  项目规则检查命令：`go run ./tools/rulescheck/cmd/rulescheck -root .`；在项目根执行，预期退出码为 0。
   检查器只覆盖可机械判定的子集，判断型规则仍由评审与验收报告负责。
-  规范的「已读」只在同一会话内可复用；跨会话或上下文压缩后必须重读。
 
 operations:
   apply:

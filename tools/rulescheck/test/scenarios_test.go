@@ -11,7 +11,7 @@ import (
 func taskDocument(t *testing.T, missing string) string {
 	t.Helper()
 	sections := map[string]string{
-		"spec":       "**规范：** `.agents/rules/code-standards.md` §1\n",
+		"spec":       "**规范：** `.agents/rules/代码规范.md` §1\n",
 		"boundary":   "**边界：** 无\n",
 		"constraint": "**执行约束：** 按规范执行\n",
 		"handoff":    "**上下文与交接：** 无\n",

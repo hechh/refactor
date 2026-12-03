@@ -124,7 +124,7 @@ func TestAnalyzeAcceptsCompleteTasks(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "openspec/changes/demo/tasks.md",
 		"# 任务清单\n\n### Task 1: 完整\n\n"+
-			"**规范：** `.agents/rules/code-standards.md` §1\n"+
+			"**规范：** `.agents/rules/代码规范.md` §1\n"+
 			"**边界：** 无\n"+
 			"**执行约束：** 按规范执行\n"+
 			"**上下文与交接：** 无\n\n"+

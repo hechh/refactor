@@ -1,4 +1,4 @@
-// 本文件为白盒测试：与同包测试共享未导出的测试助手（readRecords、assertSource），按 code-standards §2 的例外保留在包内。
+// 本文件为白盒测试：与同包测试共享未导出的测试助手（readRecords、assertSource），按 代码规范 §2 的例外保留在包内。
 package logx
 
 import (
