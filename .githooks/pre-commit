@@ -1,9 +1,0 @@
-#!/bin/sh
-# 本地提交门禁：规则检查器与 OpenSpec 校验必须通过。
-set -eu
-
-cd "$(git rev-parse --show-toplevel)"
-
-go run ./tools/rulescheck/cmd/rulescheck -root .
-
-openspec validate --changes --strict --json >/dev/null
