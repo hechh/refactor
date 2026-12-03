@@ -1,8 +1,8 @@
 schema: ddd-gates
 
 context: |
-  本项目所有代码与测试必须遵守 .agents/rules/ 下的规范；该目录是规则条文的唯一权威。
-  AGENTS.md 与 OpenSpec 的 schema、模板只提供触发条件与制品结构，不复制规则正文。
+  .agents/rules/ 是工程规范的权威；OpenSpec 规格是本次业务行为与验收条件的权威。
+  AGENTS.md 提供执行入口，schema 与模板定义制品结构；同一变更的 tasks.md 是唯一执行计划。
   验收前必须运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`，退出码必须为 0；
   检查器只覆盖可机械判定的子集，判断型规则仍由评审与验收报告负责。
   规范的「已读」只在同一会话内可复用；跨会话或上下文压缩后必须重读。
@@ -11,8 +11,8 @@ operations:
   apply:
     guidance:
       - 每个任务开始前核对任务简报列出的规范文件在本会话内已读；未读或不确定时先读。
-      - 拒绝路径必须同时断言错误与状态或副作用未变。
-      - 勾选验收核对任务前运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`，退出码非零时不得勾选。
+      - 拒绝路径断言错误与契约禁止的状态变化或副作用未发生。
+      - 勾选验收核对任务前后均运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`；后置检查非零时撤销勾选。
   archive:
     guidance:
       - 归档前运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`，退出码必须为 0。
