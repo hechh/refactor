@@ -3,16 +3,13 @@ schema: ddd-gates
 context: |
   .agents/rules/ 是工程规范的权威；OpenSpec 规格是本次业务行为与验收条件的权威。
   AGENTS.md 只定义规范触发与读取要求；schema 与模板定义制品结构。
-  原 tasks.md 的使用、交接与验收前置按 .agents/rules/AI执行规范.md §4 执行。
+  工作流：openspec:explore → openspec:propose → superpowers:brainstorming → superpowers:executing-plans → openspec:archive。
+  OpenSpec 制品承载已确认的契约与任务；Superpowers 负责实现、单元测试和验收交付，不另建行为契约。
+  测试方法与覆盖按 .agents/rules/测试规范.md，证据与交付结论按 .agents/rules/验收规范.md。
   项目规则检查命令：`go run ./tools/rulescheck/cmd/rulescheck -root .`；在项目根执行，预期退出码为 0。
   检查器只覆盖可机械判定的子集，判断型规则仍由评审与验收报告负责。
 
 operations:
-  apply:
-    guidance:
-      - 每个任务开始前核对任务简报列出的规范文件在本会话内已读；未读或不确定时先读。
-      - 拒绝路径断言错误与契约禁止的状态变化或副作用未发生。
-      - 勾选验收核对任务前后均运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`；后置检查非零时撤销勾选。
   archive:
     guidance:
       - 归档前运行 `go run ./tools/rulescheck/cmd/rulescheck -root .`，退出码必须为 0。
