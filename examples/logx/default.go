@@ -43,11 +43,9 @@ func Shutdown(ctx context.Context) error {
 	}
 	defaultEntry.Store(nil)
 	err := defaultLog.Shutdown(ctx)
-	select {
-	case <-defaultLog.done:
+	// 超时后保留所有权，便于后续关闭继续等待。
+	if defaultLog.finished() {
 		defaultLog = nil
-	default:
-		// Keep ownership after a timeout so a later Shutdown can finish waiting.
 	}
 	return err
 }

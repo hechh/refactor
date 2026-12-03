@@ -31,7 +31,7 @@ type failedWriter struct{ err error }
 func (w failedWriter) Write([]byte) (int, error) { return 0, w.err }
 
 func TestWaitingEnqueueAndShutdownCancellation(t *testing.T) {
-	l := &Logger{queue: make(chan record, 1), done: make(chan struct{}), sink: &logSink{}}
+	l := &delivery{queue: make(chan record, 1), done: make(chan struct{}), sink: &logSink{}}
 	l.queue <- record{}
 	ctx := &observedContext{Context: t.Context(), entered: make(chan struct{})}
 	finished := make(chan error, 1)
@@ -45,20 +45,20 @@ func TestWaitingEnqueueAndShutdownCancellation(t *testing.T) {
 	if err := <-finished; err != nil {
 		t.Fatal(err)
 	}
-	if string((<-l.queue).data) != "queued" || l.Dropped() != 0 {
+	if string((<-l.queue).data) != "queued" || l.dropped() != 0 {
 		t.Fatal("waiting enqueue lost record")
 	}
 	l.queue <- record{}
-	if err := l.enqueue(t.Context(), slog.LevelWarn, []byte("timeout fallback\n")); err != nil || l.Dropped() != 1 {
+	if err := l.enqueue(t.Context(), slog.LevelWarn, []byte("timeout fallback\n")); err != nil || l.dropped() != 1 {
 		t.Fatal("timeout drop not counted", err)
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := l.Shutdown(cancelled); !errors.Is(err, context.Canceled) {
+	if err := l.shutdown(cancelled); !errors.Is(err, context.Canceled) {
 		t.Fatal("shutdown cancellation lost", err)
 	}
 	close(l.done)
-	if err := l.Shutdown(t.Context()); err != nil {
+	if err := l.shutdown(t.Context()); err != nil {
 		t.Fatal("subsequent shutdown failed", err)
 	}
 }

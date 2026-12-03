@@ -16,15 +16,15 @@ import (
 )
 
 func TestQueueOverflowCancellationAndClosed(t *testing.T) {
-	l := &Logger{queue: make(chan record, 1)}
+	l := &delivery{queue: make(chan record, 1)}
 	l.queue <- record{}
-	if err := l.enqueue(t.Context(), slog.LevelInfo, []byte("drop")); err != nil || l.Dropped() != 1 {
+	if err := l.enqueue(t.Context(), slog.LevelInfo, []byte("drop")); err != nil || l.dropped() != 1 {
 		t.Fatal("low-level drop", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := l.enqueue(ctx, slog.LevelError, []byte("cancelled")); !errors.Is(err, context.Canceled) || l.Dropped() != 2 {
-		t.Fatal("cancelled error was not counted", err, l.Dropped())
+	if err := l.enqueue(ctx, slog.LevelError, []byte("cancelled")); !errors.Is(err, context.Canceled) || l.dropped() != 2 {
+		t.Fatal("cancelled error was not counted", err, l.dropped())
 	}
 	l.closed = true
 	if err := l.enqueue(t.Context(), slog.LevelInfo, nil); err == nil {
@@ -278,7 +278,7 @@ func TestStaleLogIsRotatedOnStartup(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(cfg.Dir, "service_20200101_0.log")); err != nil || string(data) != "stale\n" {
 		t.Fatal("stale log not archived", err)
 	}
-	if (&Logger{sink: s}).WriteFailures() != 0 {
+	if s.writeFailures.Load() != 0 {
 		t.Fatal("unexpected write failures")
 	}
 }

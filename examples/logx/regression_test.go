@@ -41,13 +41,13 @@ func TestPersistentWriteFailureIsBoundedAndRecovers(t *testing.T) {
 	for range maxBufferedBytes/len(item.data) + 20 {
 		s.write(item)
 	}
-	l := &Logger{sink: s}
-	if s.buffer.Len() != maxBufferedBytes || l.Dropped() != 20 || l.WriteFailures() != 1 {
-		t.Fatalf("buffer=%d drops=%d failures=%d", s.buffer.Len(), l.Dropped(), l.WriteFailures())
+	l := &delivery{sink: s}
+	if s.buffer.Len() != maxBufferedBytes || l.dropped() != 20 || l.sink.writeFailures.Load() != 1 {
+		t.Fatalf("buffer=%d drops=%d failures=%d", s.buffer.Len(), l.dropped(), l.sink.writeFailures.Load())
 	}
 	l.reportDropped()
 	l.reportDropped()
-	if l.Dropped() != 20 || l.droppedPending.Load() != 20 {
+	if l.dropped() != 20 || l.droppedPending.Load() != 20 {
 		t.Fatal("failed warning lost or inflated pending drop count")
 	}
 	if err := os.Remove(dir); err != nil {
@@ -84,9 +84,9 @@ func TestOversizedRecordDoesNotExceedBufferLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sink.close()
-	l := &Logger{sink: sink}
+	l := &delivery{sink: sink}
 	l.sink.write(record{data: make([]byte, maxBufferedBytes+1)})
-	if l.Dropped() != 1 || l.sink.buffer.Len() != 0 {
+	if l.dropped() != 1 || l.sink.buffer.Len() != 0 {
 		t.Fatal("oversized record retained")
 	}
 }
