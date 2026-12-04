@@ -1,4 +1,4 @@
-// 本文件为白盒测试：需要访问未导出的 miniredis 字段以验证初始化状态，按 代码规范 §2 的例外保留在包内。
+// 本文件为白盒测试：需要访问未导出的 miniredis 字段以验证初始化状态。
 package mockredis
 
 import (

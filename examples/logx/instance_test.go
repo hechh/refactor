@@ -1,4 +1,4 @@
-// 本文件为白盒测试：与同包测试共享未导出的测试助手（readRecords、shutdownLogger），按 代码规范 §2 的例外保留在包内。
+// 本文件验证日志器实例之间的隔离，复用同包的 readRecords 和 shutdownLogger 测试助手。
 package logx
 
 import (
