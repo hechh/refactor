@@ -4,7 +4,7 @@ context: |
   .agents/rules/ 是工程规范的权威；OpenSpec 规格是本次业务行为与验收条件的权威。
   AGENTS.md 定义规范触发、读取与执行要求；schema 与模板定义制品结构。
   需求尚不明确：用 /opsx-explore 查证现状、识别歧义，配合 superpowers:brainstorming 比较方案和取舍；先澄清，不提前形成提案。
-  需求已明确且需要细化：按 AGENTS.md 加载并执行适用规范，完成详细刻画；一开始就明确的需求可直接进入细化。
+  需求已明确且需要细化：按 AGENTS.md 加载并执行适用规范，按影响范围选择分析深度并完成对应交付；一开始就明确的需求可直接进入细化。
   需要形成 OpenSpec 变更时，再进入 openspec:propose；后续按 superpowers:executing-plans 执行，完成后用 openspec:archive 归档。
   OpenSpec 制品承载已确认的契约与任务；Superpowers 负责实现、单元测试和验收交付，不另建行为契约。
   测试方法与覆盖按 .agents/rules/测试规范.md，证据与交付结论按 .agents/rules/验收规范.md。
