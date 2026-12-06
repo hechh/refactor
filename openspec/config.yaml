@@ -12,5 +12,5 @@ context: |
 operations:
   archive:
     guidance:
-      - 确认 tasks.md 的契约验证清单每行都有实测证据，且验收报告整体结论为「通过」。
+      - 确认 tasks.md 的 `## 验证` 指向 acceptance 文件（或文档检查记录）存在，且整体结论为「通过」。
       - OpenSpec validate 通过不等于规范全部合规；判断型规则以验收报告与评审结论为准。
