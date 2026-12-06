@@ -26,10 +26,10 @@
 
 ## 验证
 
-- 验证：见 `examples/order/test/add-cancel-preflight.acceptance.md`（8 项全部通过，整体结论「通过」；执行环境、命令与证据强度见该文件）。
+- 验证：见 `acceptance.md`（与本文件同目录；8 项全部通过，整体结论「通过」，执行环境、命令与证据强度见该文件）。
 
 ## 工作流之外：补测与验收
 
-- 实现完成后手动执行 `unit-testing` 技能：读取本变更的 proposal、design、specs、tasks 与代码，按测试规范补齐 6 个场景用例（空白订单号、订单/客户不存在、已取消订单、金额上限边界、币种不一致），并产出 `examples/order/test/add-cancel-preflight.acceptance.md`（与测试文件同目录）。
+- 实现完成后手动执行 `unit-testing` 技能：读取本变更的 proposal、design、specs、tasks 与代码，按测试规范补齐 6 个场景用例（空白订单号、订单/客户不存在、已取消订单、金额上限边界、币种不一致），并产出 `acceptance.md`（与本文件同目录）。
 - `runaccept` 执行 8 行验收项：全部通过，退出码 0；整体结论「通过」。
 - 该环节可重复执行，不修改本变更的任何产物。

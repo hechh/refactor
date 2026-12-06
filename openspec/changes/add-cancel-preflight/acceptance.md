@@ -44,7 +44,7 @@ A-08 币种不一致              通过      TestPreviewCancellationRejectsCurr
 - **执行命令与结果：**
   - `go test -race -count=1 ./...` → 通过（1.7s）
   - `go test -coverprofile cover.out -coverpkg ./... ./...` → 覆盖率 65.6%
-  - `go run .agents/skills/unit-testing/scripts/runaccept/main.go -index examples/order/test/add-cancel-preflight.acceptance.md -dir examples/order` → 8 行全部通过，退出码 0
+  - `go run .agents/skills/unit-testing/scripts/runaccept/main.go -index openspec/changes/add-cancel-preflight/acceptance.md -dir examples/order` → 8 行全部通过，退出码 0
 - **场景覆盖：** 允许 2（含边界 1）/ 拒绝 6（含输入非法 1、依赖缺失 2、状态不允许 1、政策拒绝 2）；未覆盖：无。
 - **边界走查：** 数值阈值恰好相等已覆盖（A-07）；字符串空与仅空白已覆盖（A-03）；集合、时间、并发、权限、规模不适用，依据见「不适用」。
 - **并发与基准：** 并发不适用（只读、无共享状态）；基准不适用（无性能指标）。
