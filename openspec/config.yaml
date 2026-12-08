@@ -1,0 +1,40 @@
+# openspec/config.yaml
+schema: openspec-ddd-enterprise
+
+# 注入给所有 OpenSpec 产物的项目全局上下文
+context: |
+  技术栈与架构体系：Go + Protobuf + MySQL + Redis。
+  工程规范基准（必须严格遵守）：
+  1. 目录与依赖边界（《项目规范.md》）：
+     - 单一根目录 go.mod，不套 src/，不为凑分层建空目录。
+     - 契约与生成物：所有 .proto 源文件直接放在 deployments/proto/（不建子目录），生成命令在 scripts/，生成的 *.pb.go 直接写入 common/pb/。
+     - SQL 迁移：递增编号放在 deployments/migrations/0000x_<snake_case>.sql，已执行迁移不可修改。
+     - 环境配置：deployments/<local|develop|release>/config.yaml 按模块分组，真实密钥/Token 严禁入库。
+     - 依赖单向：cmd/ -> internal/bootstrap/ -> internal/<module>/ -> common/ & pkg/；framework/ 与 common/ 通用工具严禁依赖 common/pb/ 或 internal/；跨模块禁止直接引用私有包、读写对方数据表或通过全局变量/init() 耦合。
+  2. 领域隔离（《领域驱动设计规范.md》，按需启用）：
+     - 启用 DDD 时，internal/<module>/domain/ 保持纯内存领域模型，严禁 import framework/、common/pb/ 或 ORM/SQL/Redis SDK。
+  3. 编码与测试（《代码规范.md》&《测试规范.md》）：
+     - 统一错误码使用 Protobuf enum；日志与错误信息严禁明文输出密码、Token、密钥或完整手机号。
+     - 表驱动单元测试子测试命名关联 [BR-xx/AC-xx]，拒绝场景必须断言未发生禁止的数据写入、事件发布或外部调用。
+
+# 针对特定产物的附加约束规则
+rules:
+  requirements-baseline:
+    - 必须输出完整编号的业务规则场景卡（BR-01..BR-nn）与验收标准卡片（AC-01..AC-nn）。
+    - 全栈契约必须对齐 Protobuf 接口 Req/Rsp、错误码 enum、独立存储 Protobuf message 及 MySQL/Redis 落位。
+
+  ddd-architecture:
+    - 生成前必须执行上下文物理隔离，丢弃需求探讨阶段的闲聊与中间草稿。
+    - 若发现 01-requirements-baseline.md 存在规则缺口或字段缺失，立即熔断并输出《需求基线退回单》。
+
+  tasks:
+    - 每个任务项必须标注关联的 BR-xx / AC-xx 编号与精确目标文件路径。
+    - 含代码或运行行为变更时，文末 `## 验证` 章节只能写一行：`验证：见 acceptance.md`。
+
+  apply:
+    - 【批量收敛修复铁律】在 Superpowers 编码与调试阶段发现多个问题时，必须先完整收集形成待修清单，按依赖拓扑顺序集中一次性修改收敛。
+    - 调试单个问题期间仅允许运行受影响文件的局部单测（如 `go test -run TestXxx`），严禁每改一个问题就触发一次正式验收或重复生成《验收证据报告》。
+
+  acceptance:
+    - 仅在 tasks.md 计划批次或批量缺陷修复清单全部收敛后执行全量测试（`go test -race ./...`）并生成本报告。
+    - 缺少测试环境只能记「未验证」（附补测环境、命令与触发条件），严禁记为「不适用」；严禁篡改或跳过失败用例迁就代码。

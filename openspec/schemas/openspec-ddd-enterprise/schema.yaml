@@ -1,0 +1,131 @@
+name: openspec-ddd-enterprise
+version: 2.0.0
+description: >
+  全生命周期企业级研发工作流 Schema（适配 Go + Protobuf 工程体系）。
+  覆盖「需求探索 -> 需求基线化（BR-xx / AC-xx / 全栈契约） -> 领域驱动设计（按需启用） ->
+  OpenSpec 变更提案 -> Superpowers 批量收敛编码 -> 单测与收敛验收」完整链路，
+  内置上下文隔离、批量修复收敛、异常熔断回退与单一验收证据落点门禁。
+
+artifacts:
+  - id: requirements-baseline
+    generates: 01-requirements-baseline.md
+    description: 需求分析基线产物（包含业务规则场景卡 BR-xx、验收标准卡片 AC-xx、状态机及接口/配置/存储数据结构契约）
+    template: requirements-baseline.md
+    instruction: |
+      严格加载并执行《需求分析规范.md》生成 `01-requirements-baseline.md`。
+      必须包含以下核心章节，缺一不可：
+      1. 需求背景、范围与非目标（R-xx）及风险冲突清单（K-xx）。
+      2. 业务规则场景卡（BR-01..BR-nn）：明确触发条件、前置状态、裁决规则（允许/拒绝条件及逐条编号的拒绝原因）、状态流转与副作用。
+      3. 验收标准卡片（AC-01..AC-nn）：采用 Given-When-Then 结构，覆盖正常流、边界值、拒绝流与异常恢复，每条 AC 必须绑定对应的 BR-xx 编号。
+      4. 全栈数据结构与契约定义（遵循《项目规范.md》Protobuf 契约约定）：
+         - 接口契约：明确对外 Req/Rsp 字段（对应 `deployments/proto/` 中的 Protobuf message）、对外错误码（Protobuf enum）与校验规则。
+         - 业务配置结构：明确新增/变更的配置项分层结构（对应 `deployments/<env>/config.yaml` 与 `internal/config`）。
+         - 存储数据结构：明确持久化实体与表/键结构（独立的存储 Protobuf message、MySQL 表列映射、Redis 键前缀/TTL/字段定义）。
+      5. 歧义与未决项声明：存在业务规则歧义或字段缺失时必须显式列出，严禁自行脑补。
+    requires: []
+
+  - id: ddd-architecture
+    generates: 02-ddd-architecture.md
+    description: 领域驱动设计架构基线产物（按需启用：复杂核心业务域或显式触发 DDD 分析时生成；纯 CRUD 或轻量变更可跳过）
+    template: ddd-architecture.md
+    instruction: |
+      【上下文物理隔离铁律】
+      - 执行本产物前必须重置上下文，丢弃需求探讨与需求分析阶段的中间讨论草稿。
+      - 初始输入仅挂载：《领域驱动设计规范.md》+ 固化后的 `01-requirements-baseline.md` +《项目规范.md》+ 当前项目目录结构树。
+
+      【执行与熔断规则】
+      1. 逆向校验：逐条核对 `01-requirements-baseline.md` 中的 BR-xx、AC-xx 与全栈数据结构。若发现业务规则缺口、状态机死角或缺失必要存储字段，立即熔断并输出《需求基线退回单》，退回修改 `01-requirements-baseline.md`。
+      2. 领域模型落位：划分聚合根、实体、值对象、领域服务及领域事件，绑定每条 `BR-xx` 到具体领域对象。
+      3. 依赖方向与隔离约束（对齐《项目规范.md》第 4 章）：
+         - `internal/<module>/domain/` 为纯内存领域模型，严禁 import `framework/`、`common/pb/`、ORM/SQL/Redis 或外部 SDK。
+         - 定义端口接口（Port）及 `Domain <-> Storage Protobuf/Table` 双向映射策略。
+      4. 一致性与并发边界：明确聚合内强一致事务边界、跨聚合最终一致策略、乐观锁（CAS/版本号）或分布式锁位置。
+      5. 边界与契约影响声明：列出对现有模块公开契约、数据库迁移（`deployments/migrations/`）的影响。
+    requires:
+      - requirements-baseline
+
+  - id: proposal
+    generates: proposal.md
+    description: OpenSpec 变更提案摘要（提炼变更动机、业务范围、风险清单与影响边界）
+    template: proposal.md
+    instruction: |
+      基于已固化的 `01-requirements-baseline.md`（及 `02-ddd-architecture.md`，若已启用 DDD）生成 `proposal.md`：
+      - **Why & What**：直接引用 `01-requirements-baseline.md` 的背景目标、核心交付物、范围与非目标（`R-xx`）。
+      - **Impact & Risks**：合并 `01` 的风险冲突清单（`K-xx`）与 `02` 的“边界与契约影响声明”（如涉及跨模块公开契约变更、Protobuf 兼容变更 `reserved`、SQL 迁移）。
+      - **Scope Guardrails**：重申遵循《项目规范.md》的目录与依赖边界（不新增空目录、不跨模块直连表或全局变量耦合）。
+    requires:
+      - requirements-baseline
+
+  - id: design
+    generates: design.md
+    description: OpenSpec 技术设计文档（整合业务流、全栈契约、仓库落位与领域架构设计）
+    template: design.md
+    instruction: |
+      基于 `01-requirements-baseline.md`、`02-ddd-architecture.md`（若启用）及《项目规范.md》生成 `design.md`：
+      1. **Business Flows & State Machine**：完整嵌入 `01` 的核心业务时序与状态迁移规则。
+      2. **Protobuf & Storage Contracts（严格对齐《项目规范.md》第 3.3 节）**：
+         - `deployments/proto/*.proto` 接口 Req/Rsp message 与错误码 enum 定义（生成至 `common/pb/`）。
+         - 独立的存储 Protobuf message、MySQL 表结构/索引及 `deployments/migrations/0000x_*.sql` 迁移计划、Redis 键名/字段/TTL 契约。
+         - `deployments/<env>/config.yaml` 分组配置结构及 `internal/config` 映射。
+      3. **Repository Placement & Dependency Direction（对齐《项目规范.md》第 3、4 章）**：
+         - 明确新增/修改文件的精确目录落位（`internal/<module>/`、`common/`、`scripts/` 等）及单向依赖关系。
+      4. **Domain & Transaction Architecture**（若启用 DDD）：完整嵌入 `02` 的领域模型落位、端口接口、双向映射器与事务/并发锁控制策略。
+    requires:
+      - proposal
+
+  - id: tasks
+    generates: tasks.md
+    description: OpenSpec 分阶段可执行任务清单（内置拓扑排序与 Superpowers 批量收敛修复门禁）
+    template: tasks.md
+    instruction: |
+      基于 `design.md` 与 `01-requirements-baseline.md`（`BR-xx` / `AC-xx`）生成可执行的 `tasks.md`：
+      - **若已启用 DDD 规范（拓扑排序模式 A）**：
+        - `Phase 1: Protobuf, Config & Migration Contracts`（更新 `deployments/proto/`、运行 `scripts/` 生成 `common/pb/`、新增 `deployments/migrations/` 与 `internal/config`）。
+        - `Phase 2: Domain Layer`（实现 `internal/<module>/domain/` 纯内存模型，覆盖全部 `BR-xx` + 纯内存单测）。
+        - `Phase 3: Application Layer`（实现用例编排、端口接口、事务边界与并发控制）。
+        - `Phase 4: Infrastructure, Handlers & Bootstrap`（实现仓储映射器、HTTP/RPC handler 协议适配、`internal/bootstrap` 装配及全量测试）。
+      - **若未启用 DDD 规范（敏捷直接实现模式 B）**：
+        - `Phase 1: Protobuf, Config & Migration Contracts`（契约、配置与迁移落位）。
+        - `Phase 2: Core Logic & Storage Persistence`（实现核心业务规则 `BR-xx` 与 MySQL/Redis 存储访问层）。
+        - `Phase 3: Interface Handler, Bootstrap & Unit Tests`（入站接口适配、错误码映射、装配及单测）。
+      - **任务颗粒度与规范绑定**：
+        - 每个任务项必须标注关联的 `BR-xx` / `AC-xx` 编号及目标文件路径。
+        - 显式声明编码阶段遵守《代码规范.md》与《项目规范.md》，且**发现多个问题时必须在 Superpowers 阶段集中收集、批量修复收敛，严禁改一个问题就触发一次验收**。
+      - **单一验收证据落点（对齐《验收规范.md》第 2 章）**：
+        - 含代码/行为变更时，`tasks.md` 末尾 `## 验证` 章节只写一行：`验证：见 acceptance.md`。
+        - 纯文档静态核对变更时，直接在 `## 验证` 中记录内容、链接、格式与结构检查结果。
+    requires:
+      - design
+
+  - id: acceptance
+    generates: acceptance.md
+    description: 单一权威验收证据文件（由 QA & Test Skill 在批次修改完全收敛后执行《测试规范》与《验收规范》生成）
+    template: acceptance.md
+    instruction: |
+      【触发前提（严禁碎步验收）】
+      - 仅当 `tasks.md` 计划批次或缺陷修复清单**全部修改收敛后**方可生成或覆盖更新本文件。
+      - 调试与逐点修 Bug 期间仅允许运行局部单测，严禁每改一个问题就更新验收报告。
+
+      【执行与判定标准（严格遵守《测试规范.md》与《验收规范.md》）】
+      1. 单元测试编写与运行：遵循《测试规范.md》，表驱动子测试命名关联 `[BR-xx/AC-xx]`，验证正常路径、边界与异常、拒绝场景副作用清零（无禁止写库/发事件/外部调用）及竞态检测（`go test -race ./...`、并发 `-count=10`）。
+      2. 逐项核对覆盖门槛：确保 `01-requirements-baseline.md` 中的每一条 `AC-01..AC-nn` 与 `BR-01..BR-nn` 均有对应的实测证据或有明确依据的「不适用」。
+      3. 严格状态判定：
+         - 缺少环境只能记「未验证」（需写明补测环境、命令与触发条件），严禁记为「不适用」。
+         - 不得用 `exit code 0` 替代契约断言，不得删除/跳过失败用例，不得修改 `AC-xx` 迁就代码，不得泄露任何密钥/Token/敏感信息。
+      4. 输出格式：严格按《验收规范.md》第 6 章《验收证据报告》模板写入本文件，明确给出「通过 / 有条件通过 / 未通过」整体结论。
+    requires:
+      - tasks
+
+apply:
+  requires:
+    - tasks
+  tracks: tasks.md
+  instruction: |
+    执行 `tasks.md` 进入 Superpowers 编码与验证流水线时，必须严格遵守以下执行铁律：
+    1. **规范挂载**：编码阶段严格遵循《代码规范.md》、《项目规范.md》及《领域驱动设计规范.md》（若启用）。
+    2. **批量收敛修复铁律（严禁单点碎步验收）**：
+       - 在编码、代码审查或测试回归中发现多个问题时，必须先完整收集形成待修清单，按依赖拓扑顺序**集中一次性修改完毕**。
+       - 局部修改期间仅允许运行受影响文件的 targeted 单测（如 `go test -run TestXxx`）自检，**严禁每改一个问题就生成一次《验收证据报告》或触发整体验收**。
+    3. **全量收敛验收（`acceptance.md`）**：
+       - 当本轮 `tasks.md` 任务项或批量缺陷清单全部修改收敛后，加载《测试规范.md》与《验收规范.md》执行全量测试（`go test -race ./...`），核对所有 `BR-xx` 与 `AC-xx`，并将唯一实测证据写入 `acceptance.md`（若为纯文档变更则写入 `tasks.md` 的 `## 验证`）。
+    4. **未通过批量回退**：若验收整体结论为「未通过」，汇总全部失败项与缺失项清单，一次性退回集中修复，修复收敛后再重跑全量验收。
