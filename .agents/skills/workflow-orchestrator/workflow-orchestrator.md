@@ -19,7 +19,7 @@ description: "全生命周期研发工作流总控 Skill。负责编排 OpenSpec
 | **`S2: REQ_ANALYSIS`** | 需求细化分析 | `进入需求分析` | 加载 **`需求分析规范.md`** | `S1` 探讨共识、现有契约与业务资料 | `openspec/changes/<id>/01-requirements-baseline.md` |
 | **`S3: DDD_DESIGN`** *(可选)* | 领域驱动设计 | `进入领域驱动设计分析` | 加载 **`领域驱动设计规范.md`** | `01-requirements-baseline.md`、现有代码结构 | `openspec/changes/<id>/02-ddd-architecture.md` |
 | **`S4: OPENSPEC_PROPOSAL`** | 变更提案生成 | `生成变更提案` / `/openspec proposal` | `OpenSpec (Proposal 生成器)` | `01` 基线 (+ `02` 架构基线，若启用) | `proposal.md`、`design.md`、`tasks.md` |
-| **`S5: IMPLEMENTATION`** | 编码与批量修复 | `执行变更生成代码` | `Superpowers` + **`代码规范.md`** | `tasks.md` + 基线文档 (+ 缺陷汇总清单) | 生产代码 + 单元测试代码（批次收敛） |
+| **`S5: IMPLEMENTATION`** | 编码与批量修复 | `执行变更生成代码` | `AGENTS.md` + **代码、项目、测试规范**（写入前读正文），再按 `Superpowers` 执行 | `tasks.md` + 基线文档 (+ 缺陷汇总清单) | 生产代码 + 单元测试代码（批次收敛） |
 | **`S6: VERIFICATION`** | 单测与收敛验收 | `执行单元测试和验收` | **`测试规范.md`** + **`验收规范.md`** | `01-requirements-baseline.md` (`AC-xx`) + 代码 | `acceptance.md` &《验收证据报告》 |
 
 ---
@@ -37,6 +37,7 @@ description: "全生命周期研发工作流总控 Skill。负责编排 OpenSpec
   * 若跳过了 `S3`，直接以完备的 `01-requirements-baseline.md`（已包含接口契约、业务配置与存储数据结构定义）生成 OpenSpec 提案，绝不发生存储结构悬空。
 
 ### 2. `S5 (IMPLEMENTATION)` 批量收敛修复铁律（严禁单点碎步验收）
+* **实施前读规与派发**：按 `AGENTS.md` 执行。无论直接运行 `executing-plans` 还是委派，每个会写入的执行者先在实际工作仓库根目录读 `.agents/rules/代码规范.md`、`.agents/rules/项目规范.md`、`.agents/rules/测试规范.md` 原文，按触发条件补读并报告任务级约束后再动手。把完整任务、契约、根目录、规则路径和该步骤写进每次派发提示；旧计划缺少前置步骤时先补齐。只读审查也先读适用规则。
 * **批量问题收集与集中修复**：在 `S5` 编码阶段（或从 `S6` 退回修复缺陷时），若发现多个编译错误、代码规范违规、静态检查警告或测试失败用例，Superpowers 必须**先完整收集本轮所有问题形成待修清单，按依赖顺序集中一次性修改完毕**。
 * **局部自检 vs 正式验收隔离**：
   * 调试单个问题期间，仅允许运行受影响文件的局部测试（如 `go test -run TestXxx`）验证编译与逻辑。
@@ -65,6 +66,7 @@ description: "全生命周期研发工作流总控 Skill。负责编排 OpenSpec
   * **Business Flows & Data Contracts**：完整嵌入 `01` 的业务流程图、状态机图、接口契约（Request/Response）、业务配置结构（Config）与存储数据结构（Storage）定义。
   * **Domain Architecture & Code Governance** *(仅在启用 DDD 时包含)*：完整嵌入 `02-ddd-architecture.md` 的领域模型落位表、依赖关系图、一致性事务决策与数据结构双向映射策略。
 * **生成 `tasks.md`**：
+  * **实施前读规**：按任务模板把前置读规、目标路径、适用约束和验证方式写进每个实施任务块，转换执行计划时保留。
   * **模式 A（已启用 DDD 规范 — 强制按 DDD 依赖拓扑排序）**：
     * **Phase 1: Schema & Contract Definitions**：更新接口契约、业务配置结构与存储数据结构定义（如 `.proto` / Go Struct / SQL DDL / JSON Schema）并生成相关代码。
     * **Phase 2: Domain Layer（纯内存领域模型）**：实现值对象、实体、聚合根、领域服务（覆盖所有 `BR-xx`）+ 编写纯内存单元测试。
