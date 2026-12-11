@@ -1,7 +1,9 @@
 # 变更提案（Proposal）
 
-## Why & What
+## Why
 - **变更背景与目标**：引用 `01-requirements-baseline.md` 核心目标。
+
+## What Changes
 - **交付范围（`R-xx`）**：
   - `R-01`: 
 - **非目标（Out of Scope）**：
@@ -12,5 +14,5 @@
   - `K-01`: 
 - **契约与存储兼容影响**：
   - Protobuf 兼容变更（字段编号不复用，删除字段使用 `reserved`）：
-  - 数据库迁移（`deployments/migrations/0000x_*.sql`）：
+  - 数据库迁移：按《项目规范》「路径契约」的迁移目录与命名；无迁移写「无」：
   - 跨模块公开契约影响（遵循《项目规范.md》禁止跨模块直连表或全局变量耦合）：

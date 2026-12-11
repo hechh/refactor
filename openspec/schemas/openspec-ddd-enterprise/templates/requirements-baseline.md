@@ -1,5 +1,12 @@
 # 需求分析基线（01-requirements-baseline）
 
+<!-- req-status: draft -->
+<!-- req-start: <开发人员明确启动需求分析的可回查记录> -->
+<!-- req-confirmation: <开发人员确认本版基线的可回查记录> -->
+<!-- ddd-selection: disabled -->
+
+> 完整或轻量基线均保留上述记录。拟进入下游的范围无未关闭阻塞项，且开发人员确认后，才将 `draft` 改为 `confirmed`。`ddd-selection` 是工作流状态而非需求结论；只有开发人员明确启动 DDD 才改为 `enabled`，须先登记，再撰写附件。
+
 ## 1. 背景目标、范围与风险
 - **业务目标**：
 - **纳入范围（In Scope）**：
@@ -29,21 +36,23 @@
 | `AC-02` | `BR-01` | 拒绝流 | | | 返回错误码 `...`；严禁写库/发事件 |
 | `AC-03` | `BR-01` | 边界值 | | | |
 
-## 4. 全栈数据结构与契约定义（Protobuf & 存储对齐）
+## 4. 全栈数据结构与契约定义（契约内容，不写物理路径）
 
-### 4.1 接口契约（`deployments/proto/` -> `common/pb/`）
+### 4.1 接口契约
 - **请求/响应 Message**：
 - **对外错误码 Enum**：
+- **命名约定**：按《项目规范》「契约约定」使用 `XxxReq` / `XxxRsp`、`code=1/msg=2` 与错误码 enum。
 
-### 4.2 业务配置结构（`deployments/<env>/config.yaml` & `internal/config`）
+### 4.2 业务配置结构
 ```yaml
-# 按模块分组定义，真实密钥禁止入库
+# 按基础设施/业务域分组定义，真实密钥禁止入库
 ```
 
-### 4.3 存储数据结构（独立 Protobuf Message / MySQL / Redis）
-- **持久化 Protobuf Message**：
-- **MySQL 表结构与列映射（`deployments/migrations/`）**：
+### 4.3 存储数据结构（独立 Storage Protobuf Message / MySQL / Redis）
+- **持久化 Message**：
+- **MySQL 表结构与列映射**：
 - **Redis Key / Hash 字段 / TTL 策略**：
+- **落位**：由 `design.md` 按《项目规范》「路径契约」映射，本基线不写具体路径。
 
 ## 5. 歧义与未决项声明
-- [ ] 无未决歧义（若存在未决项，列出具体条目并暂停进入下游设计）
+- [ ] 拟进入下游的范围无未关闭阻塞项；记录其余未决项的状态、影响范围和确认人。

@@ -1,28 +1,40 @@
 # 领域驱动设计架构基线（02-ddd-architecture）
 
-> **上下文隔离声明**：本架构基于固化后的 `01-requirements-baseline.md` 独立推导，未携带需求探讨草稿。
+<!-- ddd-annex-status: draft -->
+<!-- ddd-start: <开发人员明确启动 DDD 的可回查记录> -->
+<!-- ddd-confirmation: <开发人员确认本版附件的可回查记录> -->
+
+> 经开发人员确认后才将 `draft` 改为 `confirmed`，不得将文件存在或工具状态写成确认依据。
+
+> **设计依据**：验证本设计使用的已确认需求；保留同一 Explore 会话的草稿和未决事项，列明它们的待确认状态，不当作既定契约。
 
 ## 1. 上游基线逆向校验结论
 - **规则完整性核对**：已逐条核对 `BR-01..BR-nn` 与 `AC-01..AC-nn`（无缺口 / 若有缺口已输出《需求基线退回单》）。
 
+<!-- ddd-annex: domain -->
 ## 2. 领域模型落位与规则绑定
 | 领域对象类型 | 名称 | 所属包路径 | 承载的业务规则（`BR-xx`） | 核心不变量（Invariants） |
 | :--- | :--- | :--- | :--- | :--- |
-| 聚合根 | | `internal/<module>/domain/` | `BR-01` | |
-| 值对象 | | `internal/<module>/domain/` | | |
-| 领域事件 | | `internal/<module>/domain/` | | |
+| 聚合根 | | 领域层目录（按路径契约） | `BR-01` | |
+| 值对象 | | 领域层目录（按路径契约） | | |
+| 领域事件 | | 领域层目录（按路径契约） | | |
 
+<!-- ddd-annex: ports -->
 ## 3. 端口定义与数据结构双向映射
-- **仓储端口（Port）**：定义于 `internal/<module>/domain/` 或 `application/`，仅使用领域类型签名。
+- **仓储端口（Port）**：定义于领域层目录或应用层（按路径契约），仅使用领域类型签名。
 - **双向映射策略**：
-  - `Domain <-> Storage Protobuf / MySQL Row` 转换落位：`internal/<module>/infrastructure/`
-  - `Transport Protobuf Req/Rsp <-> Application Command/Query` 转换落位：`internal/<module>/handlers.go`
+  - `Domain <-> Storage Protobuf / MySQL Row` 转换落位：基础设施层目录（按路径契约）
+  - `Transport Protobuf Req/Rsp <-> Application Command/Query` 转换落位：协议适配文件（按路径契约）
 
+<!-- ddd-annex: transaction -->
 ## 4. 事务边界与并发控制
 - **强一致事务边界**：单次事务仅覆盖单个聚合根的持久化写入。
 - **跨聚合/外部副作用**：通过事务内落库事件表（Outbox）或领域事件异步最终一致推进。
 - **并发防冲突机制**：乐观锁版本号（CAS） / 分布式锁位置及失败处理策略。
 
+<!-- ddd-annex: impact -->
 ## 5. 边界与契约影响声明
 - **跨模块公开契约影响**：
-- **数据库迁移影响（`deployments/migrations/`）**：
+- **数据库迁移影响**（目录按《项目规范》「路径契约」）：
+
+> **实施交接**：只将本设计确认的目录落位、依赖方向和事务/并发约束写入对应任务。主执行者及子 Agent 按实际工作树的 `AGENTS.md` 进入 `IMPLEMENTATION`；架构基线是实施输入，不触发 DDD 分析或其规范加载。
