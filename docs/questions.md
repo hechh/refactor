@@ -28,3 +28,8 @@
 我想让你负责这个需求探讨，但我现在不知道怎么精准描述它。你作为一名资深开发者，帮我找出还没说清楚的关键信息。每次只问一个问题，直到我们共同梳理出一个我满意的清晰目标。
 
 
+
+* 使用 `errors.New` 或 `fmt.Errorf` 创建错误（`pkg/uerror/` 自身 API 实现、生成代码与第三方依赖除外），或用 `errors.Is`、`errors.As`、`errors.Join` 代替错误创建入口。
+
+
+* [ ] 手写 Go 代码（含测试代码）无 `errors.New` 与 `fmt.Errorf`，创建错误统一使用 `uerror.New`、`uerror.Errorf`、`Wrap`、`Wrapf`，豁免仅限 `pkg/uerror/` 自身 API 实现、生成代码与第三方依赖；已核对新增错误码定义在 `protobuf/proto/error_code.proto`。

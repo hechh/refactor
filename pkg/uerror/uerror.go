@@ -5,9 +5,6 @@ import (
 	"fmt"
 )
 
-// INTERNAL_FAILURE_CODE 标记尚未归属业务码的内部失败，不得直接对外返回。
-const INTERNAL_FAILURE_CODE int32 = -1
-
 // UError 携带调用方提供的错误码，但错误文本不包含该错误码。
 type UError struct {
 	code  int32
@@ -53,7 +50,7 @@ func Wrapf(code int32, err error) *UError {
 		return nil
 	}
 	return &UError{
-		code:  validCode(code),
+		code:  code,
 		msg:   err.Error(),
 		cause: err,
 	}
@@ -61,33 +58,37 @@ func Wrapf(code int32, err error) *UError {
 
 // New 创建不带底层原因的错误；调用方漏传错误码时使用内部失败码。
 func New(code int32, msg string) *UError {
-	return &UError{code: validCode(code), msg: msg}
-}
-
-// validCode 防止调用方把非空错误构造成代表成功的零码。
-func validCode(code int32) int32 {
-	if code == 0 {
-		return INTERNAL_FAILURE_CODE
-	}
-	return code
+	return &UError{code: code, msg: msg}
 }
 
 // Error 返回错误消息，不包含错误码。
 func (e *UError) Error() string {
+	if e == nil {
+		return ""
+	}
 	return e.msg
 }
 
 // Unwrap 返回底层错误；有多个 %w 时返回聚合错误，未包装任何错误时返回 nil。
 func (e *UError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
 	return e.cause
 }
 
 // GetCode 返回非零错误码。
-func (d *UError) GetCode() int32 {
-	return d.code
+func (e *UError) GetCode() int32 {
+	if e == nil {
+		return 0
+	}
+	return e.code
 }
 
 // GetMsg 返回不包含错误码的安全消息。
-func (d *UError) GetMsg() string {
-	return d.msg
+func (e *UError) GetMsg() string {
+	if e == nil {
+		return ""
+	}
+	return e.msg
 }
