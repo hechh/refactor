@@ -1,0 +1,47 @@
+syntax = "proto3";
+package platformadmin.auth.v1;
+option go_package = "platform-admin/protobuf/pb;pb";
+
+// 项目统一错误码；0 仅表示成功，不作拒绝码。
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;  // 默认值，不表示成功也不作为拒绝码发送
+
+  ERROR_CODE_INVALID_REQUEST         = 1001;  // 400 请求格式、字段类型或未知字段错误
+  ERROR_CODE_WEAK_PASSWORD           = 1002;  // 400 密码长度/强度不满足
+  ERROR_CODE_INVALID_USERNAME        = 1003;  // 400 用户名格式/长度不满足
+  ERROR_CODE_PAYLOAD_TOO_LARGE       = 1004;  // 413 请求体超过 1 MiB
+  ERROR_CODE_UNSUPPORTED_MEDIA_TYPE  = 1005;  // 415 Content-Type 不是 application/json
+
+  ERROR_CODE_INVALID_CREDENTIALS     = 1101;  // 401 用户名或密码错误，统一不提原因
+  ERROR_CODE_USERNAME_CONFLICT       = 1102;  // 409 用户名已存在
+  ERROR_CODE_REGISTRATION_DISABLED   = 1103;  // 403 注册开关关闭
+
+  ERROR_CODE_SESSION_REQUIRED        = 1201;  // 401 未携带会话 Cookie
+  ERROR_CODE_SESSION_INVALID         = 1202;  // 401 会话不存在、已终止或密值不匹配
+  ERROR_CODE_SESSION_EXPIRED         = 1203;  // 401 会话达到空闲或绝对截止
+
+  ERROR_CODE_ACCESS_TOKEN_REQUIRED   = 1301;  // 401 未提供显式 Bearer access token
+  ERROR_CODE_ACCESS_TOKEN_INVALID    = 1302;  // 401 access token 格式/签名/类型/绑定不符
+  ERROR_CODE_ACCESS_TOKEN_EXPIRED    = 1303;  // 401 access token 自身到期
+
+  ERROR_CODE_REFRESH_TOKEN_REQUIRED  = 1401;  // 401 未提供 refresh Cookie
+  ERROR_CODE_REFRESH_TOKEN_INVALID   = 1402;  // 401 refresh token 未知/错绑/格式错误
+  ERROR_CODE_REFRESH_TOKEN_EXPIRED   = 1403;  // 401 refresh token 自然到期
+  ERROR_CODE_REFRESH_TOKEN_REUSED    = 1404;  // 401 已轮换 token 再次出现，当前会话终止
+
+  ERROR_CODE_SIGNATURE_INVALID       = 1501;  // 401 HMAC 头/签名/被签字节不匹配
+  ERROR_CODE_TIMESTAMP_INVALID       = 1502;  // 401 X-Timestamp 格式错误
+  ERROR_CODE_NONCE_INVALID           = 1503;  // 401 X-Nonce 格式错误
+  ERROR_CODE_REQUEST_EXPIRED         = 1504;  // 401 timestamp 越出允许窗口
+  ERROR_CODE_REPLAY_DETECTED         = 1505;  // 409 同一 (sid, nonce) 已占用
+
+  ERROR_CODE_RATE_LIMITED            = 1601;  // 429 限流耗尽
+
+  ERROR_CODE_ORIGIN_REJECTED         = 1701;  // 403 Origin 缺失/null/不匹配或跨源
+  ERROR_CODE_CSRF_HEADER_REQUIRED    = 1702;  // 403 缺少/错误的自定义请求头
+
+  ERROR_CODE_SECURITY_CHAIN_INVALID  = 1801;  // 500 安全链漏挂/错序/闸门缺失
+  ERROR_CODE_SECURITY_STORE_UNAVAILABLE = 1802;  // 503 安全/账号存储不可用或结果不明
+  ERROR_CODE_INTERNAL_ERROR          = 1803;  // 500 未归类内部错误，统一通用文案
+  ERROR_CODE_SERVICE_UNAVAILABLE     = 1804;  // 503 服务暂时不可用（request ID 生成失败/依赖未就绪）
+}
