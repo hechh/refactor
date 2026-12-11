@@ -4,10 +4,27 @@ schema: openspec-ddd-enterprise
 # 注入给所有 OpenSpec 产物的项目全局上下文
 context: |
   技术栈与架构体系：Go + Protobuf + MySQL + Redis。
+<<<<<<< HEAD
   实际工作树的 AGENTS.md 是规范正文加载的唯一入口。先确认当前阶段，只加载该阶段白名单内的正文；制品依赖和已启用的历史阶段不授权额外加载。
   按 AGENTS.md 执行提案前置：在 Explore 中由开发人员显式启动需求分析并确认同一变更的基线后，才可复用该变更生成 proposal/design/tasks，不能补写缺失的基线。DDD 可选且须在基线确认后显式启动；未启用不生成附件，已启用只消费已确认附件，不跳过草稿或未决结论。
   具体项目路径以《项目规范》「路径契约」为准，契约命名/字段/错误码以《项目规范》「契约约定」为准；OpenSpec Schema/模板不复制具体项目路径。
   Superpowers、跨会话及子 Agent 交接传递实际仓库根目录、目标阶段、任务、已确认的产物与证据，不注入其他阶段的规范正文或摘录。阶段切换保留讨论与草稿，只改变生效规则。
+=======
+  AGENTS.md 定义规范何时加载和如何执行，工程规则以 .agents/rules/ 下的原文为准。
+  计划交给 Superpowers 或跨会话执行时，不得丢掉实施前读规步骤；主执行者和每个会写入的子 Agent 都必须先独立读取代码规范、项目规范和测试规范，再按 AGENTS.md 补读适用规则。把实际仓库根目录、规范路径和前置核对要求显式写入每次派发的提示，不假设对方读过本配置。
+  工程规范基准（必须严格遵守）：
+  1. 目录与依赖边界（《项目规范.md》）：
+     - 单一根目录 go.mod，不套 src/，不为凑分层建空目录。
+     - 契约与生成物：所有 .proto 源文件直接放在 deployments/proto/（不建子目录），生成命令在 scripts/，生成的 *.pb.go 直接写入 common/pb/。
+     - SQL 迁移：递增编号放在 deployments/migrations/0000x_<snake_case>.sql，已执行迁移不可修改。
+     - 环境配置：deployments/<local|develop|release>/config.yaml 按模块分组，真实密钥/Token 严禁入库。
+     - 依赖单向：cmd/ -> internal/bootstrap/ -> internal/<module>/ -> common/ & pkg/；framework/ 与 common/ 通用工具严禁依赖 common/pb/ 或 internal/；跨模块禁止直接引用私有包、读写对方数据表或通过全局变量/init() 耦合。
+  2. 领域隔离（《领域驱动设计规范.md》，按需启用）：
+     - 启用 DDD 时，internal/<module>/domain/ 保持纯内存领域模型，严禁 import framework/、common/pb/ 或 ORM/SQL/Redis SDK。
+  3. 编码与测试（《代码规范.md》&《测试规范.md》）：
+     - 统一错误码使用 Protobuf enum；日志与错误信息严禁明文输出密码、Token、密钥或完整手机号。
+     - 表驱动单元测试子测试命名关联 [BR-xx/AC-xx]，拒绝场景必须断言未发生禁止的数据写入、事件发布或外部调用。
+>>>>>>> bbf88dba550820c0dbb63804368e6e0c59ff8331
 
 # 针对特定产物的附加约束规则
 rules:
@@ -16,7 +33,17 @@ rules:
     - 契约按项目实际载体定义（Protobuf 接口 Req/Rsp、错误码 enum、独立存储 Protobuf message、MySQL/Redis 目标），但不得写物理目录、迁移文件路径或具体代码包落位。
 
   tasks:
+<<<<<<< HEAD
     - 每个任务项必须标注关联的 BR-xx / AC-xx 编号与目标文件路径；纯基础设施任务可写「BR：无，依据：…」。目标路径从 design.md 的实际路径复制，不自行猜测或复制 Schema 示例路径。
     - 每个实施任务块须写明目标阶段、实际仓库根目录的确定方式和 AGENTS.md 入口，便于独立派发；不复制规范清单，也不在实施任务内启动正式验收。
     - 行为/规范证据只写入任务块或本变更的 acceptance.md，不得引用 .superpowers、ledger 等变更外台账。
     - 含代码或需要运行用例时，文末 `## 验证` 只写一行「验证：见 acceptance.md」；不含代码且仅需静态核对时，直接在该节记结果，不建报告。
+=======
+    - 每个任务项必须标注关联的 BR-xx / AC-xx 编号与精确目标文件路径。
+    - 每个含实施改动的任务块都必须自包含实施前读规步骤、实际仓库根目录的确定方式和适用规范的仓库根相对路径，以便单独交给 Superpowers 或任意子 Agent。
+    - 含代码或运行行为变更时，文末 `## 验证` 章节只能写一行：`验证：见 acceptance.md`。
+
+  acceptance:
+    - 仅在 tasks.md 计划批次或批量缺陷修复清单全部收敛后执行全量测试（`go test -race ./...`）并生成本报告。
+    - 缺少测试环境只能记「未验证」（附补测环境、命令与触发条件），严禁记为「不适用」；严禁篡改或跳过失败用例迁就代码。
+>>>>>>> bbf88dba550820c0dbb63804368e6e0c59ff8331
