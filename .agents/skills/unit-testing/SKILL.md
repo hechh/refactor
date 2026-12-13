@@ -1,9 +1,11 @@
 ---
 name: unit-testing
-description: "当 OpenSpec 变更需要业务场景单元测试、BR-xx/AC-xx 覆盖检查，或需要用实际测试结果提供单元级验收证据时使用。"
+description: "当 OpenSpec 变更需要业务场景单元测试、BR-xx/AC-xx 覆盖检查，或需要单元级测试证据时使用；不判定整体验收。"
 ---
 
 # OpenSpec 单元测试
+
+> 边界：本技能提供单元级证据；整体验收必须进入 `VERIFICATION`，按验收规范写 `acceptance.md` 并由非实现者复核。仅凭单元测试不能判定变更通过验收。
 
 通过实际代码验证已确认的业务契约。默认在请求范围和项目当前阶段允许时，新增或复用测试并实际运行。报告使用用户的语言。
 
@@ -36,7 +38,7 @@ description: "当 OpenSpec 变更需要业务场景单元测试、BR-xx/AC-xx �
 
 `BR-06` / `AC-06`：给定一个有效会话，其 `last_activity_at` 固定，且绝对截止时间晚于这些检查时点，`Session.Expired` 必须在空闲达到 29 分 59.999 秒时返回 `false`，在恰好 30 分钟和 30 分钟零 1 毫秒时返回 `true`。`internal/auth/domain/session_test.go` 中已有的 `Test_Session_Lifecycle` 覆盖了前两个空闲边界点；补充缺失用例之前，先核对现有覆盖。业务错误码 `1203` 应在独立的 HTTP 边界测试中断言，而不是在领域测试中断言。
 
-```powershell
+```bash
 go test -mod=readonly -v -count=1 ./internal/auth/domain -run '^Test_Session_Lifecycle$'
 ```
 
