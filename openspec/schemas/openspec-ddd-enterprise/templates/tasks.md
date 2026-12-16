@@ -70,7 +70,7 @@
   Expected: <!-- 该命令应验证的具体结果 -->
   失败即修复并重跑；通过后进入 Step 3。本步骤不触发正式验收。
 - [ ] **Step 3: 写后检查与独立规范复核**
-  - 实现者用 `git status --short --untracked-files=all` 对照任务基线核对实际改动（含未跟踪文件），区分手写与生成物，运行适用的确定性检查；失败即修复后重跑。**本仓库硬门禁：** 运行 `bash openspec/scripts/run-gates.sh`（依次执行规则检查、`rulecheck`、`go vet`、`check-workflow.py --self-test` 与 `sdd_candidate.py` 案例测试）；结构/落位检查用 `python openspec/scripts/check-workflow.py --change-dir` 指向当前变更目录（`changeRoot` 由 `openspec status --change 变更名 --json` 取得）；未配置或未运行的工具不得写成通过。
+  - 实现者用 `git status --short --untracked-files=all` 对照任务基线核对实际改动（含未跟踪文件），区分手写与生成物，运行适用的确定性检查；失败即修复后重跑。**本仓库硬门禁：** 先运行不依赖 Go 的工作流自检 `bash openspec/scripts/run-workflow-gates.sh`（规则与检查器自检、Schema 校验与 `sdd_candidate.py` 案例测试），存在 `go.mod` 的业务仓库再运行 `bash openspec/scripts/run-gates.sh` 追加 Go 规则检查；结构/落位检查用 `python openspec/scripts/check-workflow.py --change-dir` 指向当前变更目录（`changeRoot` 由 `openspec status --change 变更名 --json` 取得）；未配置或未运行的工具不得写成通过。
   - `go run ./openspec/scripts/rulecheck` 已跨平台处理换行并对修改文件做 gofmt 比较，不得只看某个格式化命令的退出码；若输出任何发现，先修复再复核。
   - 主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir <changeDir> --task <TaskID>`，记录返回的 `tree:<sha>`、manifest、审查包与候选文件快照目录。候选只包含本任务 `Files` 的修改、新增（含未跟踪）和删除，不修改真实 index/HEAD。
   - 主执行者派发 fresh 审查者（非实现者），提供本任务块、候选 ID、manifest、审查包和候选文件快照；审查者本人读取 `.agents/rules/` 中适用的规范原文，逐条对照「规范条款」并按下表填写每个叶子条款的结论、文件位置或证据。实现者自检不能替代；审查对象不是提交区间，不要求先提交。

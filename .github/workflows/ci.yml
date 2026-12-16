@@ -9,20 +9,54 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 安装 OpenSpec CLI
+        run: npm install --global @fission-ai/openspec@2.2.0
+
+      # 工作流自检只依赖 Python 与 OpenSpec CLI，不依赖业务仓库的 go.mod。
+      - name: 工作流自检
+        run: bash openspec/scripts/run-workflow-gates.sh
+
+      - name: 校验本次改动的 OpenSpec 变更
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FALLBACK_BASE: origin/${{ github.event.repository.default_branch }}
+        run: |
+          base="$EVENT_BASE"
+          if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]]; then
+            base="$FALLBACK_BASE"
+          fi
+          python -X utf8 openspec/scripts/check_changed_changes.py --base "$base" --head HEAD
 
       - uses: actions/setup-go@v5
+        if: ${{ hashFiles('go.mod') != '' }}
         with:
-          # 以 go.mod 的 go 指令为准，避免工作流里硬编码版本漂移。
           go-version-file: go.mod
           cache: true
 
-      # 规则硬门禁：错误码/接口命名/pkg 依赖检查、跨平台 gofmt、导出 API 文档注释、
-      # go vet 与工作流校验器自检；生成链不存在或未安装 protoc 时 R5 按说明跳过。
-      - name: 规则硬门禁
-        run: bash openspec/scripts/run-gates.sh
+      - name: Go 业务门禁
+        if: ${{ hashFiles('go.mod') != '' }}
+        run: bash openspec/scripts/run-go-gates.sh
 
       - name: 单元测试（含竞态检测）
+        if: ${{ hashFiles('go.mod') != '' }}
         run: go test -race ./...
 
       - name: 构建
+        if: ${{ hashFiles('go.mod') != '' }}
         run: go build ./...
+
+      - name: 跳过 Go 检查（无 go.mod）
+        if: ${{ hashFiles('go.mod') == '' }}
+        run: echo "未发现 go.mod：跳过业务 Go 门禁、测试与构建。"

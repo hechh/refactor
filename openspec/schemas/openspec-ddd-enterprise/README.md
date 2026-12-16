@@ -56,7 +56,7 @@ openspec/
 python openspec/scripts/check-workflow.py --change-dir <changeRoot>
 ```
 
-工作流 Python、门禁脚本与 Go 规则检查工具统一放在 `openspec/scripts/`：`check-workflow.py`、`lint-rules.sh`、`run-gates.sh`、`sdd_candidate.py`、`test_sdd_candidate.py` 与 `rulecheck/`。统一硬门禁入口是 `bash openspec/scripts/run-gates.sh`，CI 直接调用该脚本；门禁同时运行候选工具案例测试。
+工作流 Python、门禁脚本与 Go 规则检查工具统一放在 `openspec/scripts/`：`check-workflow.py`、`check_changed_changes.py`、`test_check_changed_changes.py`、`lint-rules.sh`、`run-workflow-gates.sh`、`run-go-gates.sh`、`run-gates.sh`、`sdd_candidate.py`、`test_sdd_candidate.py` 与 `rulecheck/`。工作流自检入口是 `bash openspec/scripts/run-workflow-gates.sh`（规则与检查器自检、Schema 校验、候选工具单测，不依赖 Go）；含 `go.mod` 的业务仓库再用 `bash openspec/scripts/run-gates.sh` 追加 Go 规则门禁。CI 先运行工作流自检，再按本次 diff 用 `check_changed_changes.py` 校验改动的活动变更目录，最后在存在 `go.mod` 时运行 Go 门禁、测试和构建。
 
 结构检查核对以下内容。
 

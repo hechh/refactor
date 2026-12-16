@@ -304,7 +304,10 @@ python -X utf8 openspec/scripts/check-workflow.py `
   --change-dir openspec/changes/<change-name> `
   --require-acceptance --require-implementation
 
-# 整个仓库的硬门禁
+# 工作流自检（不依赖 Go）
+bash openspec/scripts/run-workflow-gates.sh
+
+# 含 Go 业务模块的仓库再运行统一门禁
 bash openspec/scripts/run-gates.sh
 
 # OpenSpec Schema 与变更严格校验
@@ -312,7 +315,7 @@ openspec schema validate openspec-ddd-enterprise
 openspec validate <change-name> --strict
 ```
 
-`bash openspec/scripts/run-gates.sh` 依次运行规则检查、`go run ./openspec/scripts/rulecheck`、`go vet ./...`、检查器自测和工作流案例测试。它可自动探测可用 Python；Windows 上请用 Git Bash 执行，必要时可显式设置 `PYTHON` 指向实际 Python 3.9+ 解释器。任一项失败都阻断提交和验收。
+`bash openspec/scripts/run-workflow-gates.sh` 是不依赖 Go 的工作流自检入口：运行规则检测器自检、`check-workflow.py --self-test`、`openspec schema validate openspec-ddd-enterprise` 和候选工具单测。`bash openspec/scripts/run-gates.sh` 先调用它，再在存在 `go.mod` 时通过 `run-go-gates.sh` 追加 `lint-rules.sh`、`go run ./openspec/scripts/rulecheck` 与 `go vet ./...`；无 `go.mod` 时只完成工作流自检并明确跳过 Go。业务仓库的 CI 另行运行 `go test` 与 `go build`，并按本次 diff 用 `python openspec/scripts/check_changed_changes.py --base <base> --head <head>` 校验改动涉及的活动 OpenSpec 变更目录。脚本可自动探测 Python；Windows 上请用 Git Bash 执行，必要时可显式设置 `PYTHON` 指向实际 Python 3.9+ 解释器。任一项失败都阻断提交和验收。
 
 验收通过并按需归档：
 
@@ -387,4 +390,4 @@ A：不是。已完成旧 v3 计划缺 `sdd-candidate-format: tree` 只给兼容
 A：脚本会依次探测可用 `python3`、`python`；若仍失败，用 Git Bash 并设置 `PYTHON` 为本机实际 Python 3.9+ 可执行文件路径。
 
 **Q：文档、模板、脚本路径在哪里？**  
-A：工作流 Python 脚本、门禁 Shell 与 Go 规则检查工具统一在 `openspec/scripts/`：`check-workflow.py`、`sdd_candidate.py`、`test_sdd_candidate.py`、`run-gates.sh`、`lint-rules.sh` 与 `rulecheck/`；Schema 与模板在 `openspec/schemas/openspec-ddd-enterprise/`；治理规则正文在 `.agents/rules/`。
+A：工作流 Python 脚本、门禁 Shell 与 Go 规则检查工具统一在 `openspec/scripts/`：`check-workflow.py`、`sdd_candidate.py`、`test_sdd_candidate.py`、`check_changed_changes.py`、`test_check_changed_changes.py`、`run-workflow-gates.sh`、`run-go-gates.sh`、`run-gates.sh`、`lint-rules.sh` 与 `rulecheck/`；Schema 与模板在 `openspec/schemas/openspec-ddd-enterprise/`；治理规则正文在 `.agents/rules/`。

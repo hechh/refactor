@@ -1,28 +1,18 @@
 #!/usr/bin/env bash
-# 硬门禁统一入口；实现全部位于 openspec/ 下，不依赖 Makefile。
+# 业务仓库统一门禁入口：先跑不依赖 Go 的工作流自检，再仅在存在 go.mod 时追加 Go 门禁。
+# 纯工作流仓库没有 go.mod，可直接运行 run-workflow-gates.sh，或运行本脚本自动跳过 Go。
 #
 # 用法：bash openspec/scripts/run-gates.sh
-# 可用 PYTHON=/path/to/python3 覆盖 Python 解释器；未指定时依次探测 python3、python，
-# 避免 Windows 上只有不可执行的 python3 占位程序时误报环境失败。
 set -euo pipefail
 
 root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 cd "$root"
-export PYTHONDONTWRITEBYTECODE=1
 
-if [ -n "${PYTHON:-}" ]; then
-  py=$PYTHON
-elif command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
-  py=python3
-elif command -v python >/dev/null 2>&1 && python -c 'import sys; raise SystemExit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
-  py=python
-else
-  echo "未找到可执行的 Python 3.9+；请设置 PYTHON 指向实际解释器。" >&2
-  exit 1
+bash openspec/scripts/run-workflow-gates.sh
+
+if [ ! -f go.mod ]; then
+  echo "未发现 go.mod：工作流自检已完成，跳过 Go 业务门禁。"
+  exit 0
 fi
 
-bash openspec/scripts/lint-rules.sh
-go run ./openspec/scripts/rulecheck
-go vet ./...
-"$py" -X utf8 openspec/scripts/check-workflow.py --self-test
-"$py" -X utf8 -m unittest discover -s openspec/scripts -p "test_*.py"
+bash openspec/scripts/run-go-gates.sh
