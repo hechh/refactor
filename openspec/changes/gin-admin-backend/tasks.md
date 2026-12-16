@@ -1673,27 +1673,27 @@
 
 **依赖与前置条件：** 1.4、3.3、3.5 完成所需冻结分支，不依赖真实环境或 BFF 的生产实现；Q-09 已按 design §2.4 冻结，任务 3.7 落成样例和传输适配器。EV-01–EV-03 独立于此测试。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.7 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 只使用合成密钥、声明和凭证；逐步复跑合法签名、被篡改/重复 Nonce、响应原请求绑定、登录一次消费、过期、轮换同尝试命中、不同尝试竞争与明确重用。文档的测试入口与实际版本一致。
   - 在 `framework/middleware/bff_v1.go` 实现 `ISignatureCanonicalizer` 与 `ITransportCodec` 的 BFF v1 生产适配器，严格遵循 design §2.4 的信封字段、签名规范字节、时间窗/base64url 约束和响应绑定格式；框架包不导入业务生成码。样例与测试用同一实现独立验证。
   - 把 BFF 重试行为限制在样例/对接说明，不实现 BFF 服务。验证可信 `TOKEN_EXPIRED` 且未执行才刷新并补发一次；补发照常查实时权限/版本。未知结果、签名无法验证或普通 401 不触发重试，先查状态或人工确认。
   - 以最小合成负例复跑安全状态不明和旧凭证不能恢复；不把真实应用权限、网络隔离或多实例恢复标记为通过。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -mod=readonly -v -count=1 -run '^Test_(BFFVectors|WriteRetryContract|RecoveryContract)_' ./internal/module/admin/test`
   Expected: 所有约定的正反用例运行；断言实际 Gin 返回值、是否进入处理、轮换和写入次数与审计，且无外部服务调用。
   Run: `go test -mod=readonly -v -count=1 ./framework/middleware`
   Expected: BFF v1 规范化/编解码与既有 middleware 回归全部通过。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/test/bff_test.go framework/middleware/bff_v1.go framework/middleware/bff_v1_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.7` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.7` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -1702,26 +1702,36 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -mod=readonly -v -count=1 -run '^Test_(BFFVectors|WriteRetryContract|RecoveryContract)_' ./internal/module/admin/test`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.7/admin-test-output.txt：退出码 0；6 个顶层测试、48 个 PASS（含子测试）、0 FAIL、0 SKIP；覆盖固定向量登录与真实路由、篡改/重放/时间窗/响应绑定、字段大小写别名与逻辑重复键拒绝、base64url 换行注入拒绝、TOKEN_EXPIRED 与未知结果、权限撤回与版本冲突下补发拒绝、恢复与安全代次`、`internal/module/admin/test/bff_test.go：Test_BFFVectors_FixedFixturesAndRouteLoginRefresh、Test_BFFVectors_RejectTamperReplayAndBindResponses、Test_WriteRetryContract_TokenExpiredOnlyAndUnknownNoRetry、Test_RecoveryContract_SecurityUnavailableRejectsAccessAndRefresh、Test_RecoveryContract_IncompleteEvidenceKeepsClosed、Test_RecoveryContract_NewGenerationRejectsOldCredentialsAndAllowsNewLogin`。
+- **行为证据**：命令 `go test -mod=readonly -v -count=1 ./framework/middleware`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.7/middleware-test-output.txt：退出码 0；31 个顶层测试、269 个 PASS（含子测试）、0 FAIL、0 SKIP；含 BFF v1 规范化/编解码、严格字段拼写与 base64url 字符集、管线绑定与既有 middleware 回归`、`framework/middleware/bff_v1_test.go：Test_BFFV1Canonicalize_Vectors、Test_BFFV1Canonicalize_RejectsMalformedScope、Test_BFFV1Codec_DecodeRequest_AcceptsFrozenEnvelope、Test_BFFV1Codec_DecodeRequest_RejectsMalformedEnvelopes、Test_BFFV1Codec_StrictBase64URL、Test_BFFV1Codec_EncodeResponse_RoundTripAndRejectsInvalid、Test_BFFV1Pipeline_RequestResponseBindingAndDecryptOrder`。
+- **行为证据**：命令 `CGO_ENABLED=1 (PATH 含 D:/TDM-GCC-64/bin) go test -race -mod=readonly -count=1 -run '^Test_(BFFVectors|WriteRetryContract|RecoveryContract)_' ./internal/module/admin/test`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.7/admin-race-output.txt：退出码 0；ok platform-admin/internal/module/admin/test，定向测试无 DATA RACE`。
+- **行为证据**：命令 `CGO_ENABLED=1 (PATH 含 D:/TDM-GCC-64/bin) go test -race -mod=readonly -count=1 ./framework/middleware`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.7/middleware-race-output.txt：退出码 0；ok platform-admin/framework/middleware，无 DATA RACE`。
+- **行为证据**：命令 `gofmt -l framework/middleware/bff_v1.go framework/middleware/bff_v1_test.go internal/module/admin/test/bff_test.go`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.7/gofmt-output.txt：退出码 0；输出为空，三个受测 Go 文件无需格式修正`。
+- **行为证据**：命令 `go vet ./framework/middleware ./internal/module/admin/test`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.7/vet-output.txt：退出码 0；空输出，两个受影响包静态检查通过`。
+- **行为证据**：命令 `C:/Users/EDY/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir openspec/changes/gin-admin-backend --task 3.7 --base a973693efd2724c5fa66c721ddf6723e3ad3b5bc --id-only`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.7/snapshot-before.txt 与 snapshot-after.txt：退出码 0，两次均为 tree:aa25f0ed90e1dd1953174df9005422f05cd87e7d，与 implementer-result.json 的 candidate 一致`、`git status --short --untracked-files=all：仅本任务 5 个新增文件以及 lead 维护的 openspec/changes/gin-admin-backend/design.md 与 tasks.md 修改`。
+- **行为证据**：命令 `C:/Users/EDY/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.7/workflow-check.txt：退出码 0；Workflow structure check: OK（Implementation anchors not checked）`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.7/rulecheck-output.txt：退出码 0；rulecheck: 通过`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-3-7`
+  - 复核者：`review-3-7`
+  - 复核候选：`tree:aa25f0ed90e1dd1953174df9005422f05cd87e7d`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.2 | 待复核 | - |
-  | 项目规范 §1.5 | 待复核 | - |
-  | 项目规范 §3.4.8 | 待复核 | - |
-  | 项目规范 §3.9 | 待复核 | - |
-  | 代码规范 §7.3 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 测试规范 §4.1 | 待复核 | - |
-  | 测试规范 §5.1 | 待复核 | - |
-  | 测试规范 §5.2 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
-  | 项目规范 §3.7.14 | 待复核 | - |
-  | 项目规范 §3.7.17 | 待复核 | - |
+  | 项目规范 §1.2 | 通过 | 错误码/HTTP/msg 映射与 module.go 一致；统一响应器未变；测试断言可信业务错误和不可信框架错误 |
+  | 项目规范 §1.5 | 通过 | 仅新增声明路径，无生成物改写；docs 命令路径与实际一致，fixture 全为合成数据 |
+  | 项目规范 §3.4.8 | 通过 | `bff_test.go:906,1012,1202` 真实 admin.NewModule/RegisterBFF/Gin ServeHTTP；仅替换外部 I/O；新增拒绝无副作用真实路由测试 |
+  | 项目规范 §3.9 | 通过 | 版本化对接文档路径/命令有效，严格解析说明与实际实现同步 |
+  | 代码规范 §7.3 | 通过 | 适配器不写敏感载荷/密钥，错误仅字段与位置；测试日志含脱敏断言；合成密钥不含真实凭据 |
+  | 代码规范 §9.3 | 通过 | `bff_v1.go:362-426` 严格 JSON 字段拼写/重复键扫描、base64url 字符集/无填充/Strict 解码；拒绝大小写别名、CR/LF、非规范字符；真实路由拒绝且无副作用 |
+  | 测试规范 §4.1 | 通过 | 正常/参数/错误映射/重放/副作用/重试有覆盖；新增实时权限撤回后补发 403 用例 `bff_test.go:2581-2622` |
+  | 测试规范 §5.1 | 通过 | 表驱动、受控时钟、正常/边界/异常；大小写别名/重复键/base64url CR/LF 正反测试已补，子测试名含 `[BR-xx/AC-xx]` |
+  | 测试规范 §5.2 | 通过 | 仅替换时钟/Opener/通讯录/Protector/告警/限流/NonceBarrier；真实模块、注册路由、管线保留，无真实外部服务 |
+  | 测试规范 §5.3 | 通过 | 行为断言具体值/拒绝副作用明确，前轮指出的 got/want 缺失已补，helper t.Helper |
+  | 项目规范 §3.7.14 | 通过 | `bff_v1.go` 仅标准库依赖，无业务 pb/internal 导入，无业务状态/权限裁决 |
+  | 项目规范 §3.7.17 | 通过 | 只实现 ISignatureCanonicalizer/ITransportCodec 传输机制；认证/会话/权限/恢复仍属 admin |
+
+- **复核结论**：`review-3-7` 第 1 轮复审通过；严格字段拼写/重复键/base64url 校验、got-want 与实时权限补发拒绝均在最终候选闭环；EV-01–EV-03 仍属未验证工程证据。
 
 ## 验证
 

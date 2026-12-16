@@ -1,0 +1,99 @@
+{
+  "version": "bff-v1",
+  "scope": "gin-admin/bff/v1",
+  "clock_rfc3339": "2026-01-01T00:00:00Z",
+  "request_window_seconds": 60,
+  "nonce_retention_seconds": 120,
+  "tenant_key": "tenant-bff-synthetic",
+  "union_id": "union-bff-synthetic",
+  "login_result_id": "login-result-bff-vector-0001",
+  "signing_keys": [
+    {
+      "id": "sign-a",
+      "secret_base64url": "ERERERERERERERERERERERERERERERERERERERERERE"
+    },
+    {
+      "id": "sign-old",
+      "secret_base64url": "EhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhI"
+    }
+  ],
+  "active_signing_key_id": "sign-a",
+  "encryption_keys": [
+    {
+      "id": "enc-a",
+      "secret_base64url": "ISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISE"
+    },
+    {
+      "id": "enc-old",
+      "secret_base64url": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI"
+    }
+  ],
+  "active_encryption_key_id": "enc-a",
+  "vectors": {
+    "login_request": {
+      "name": "login_request",
+      "method": "POST",
+      "path": "/bff/v1/login",
+      "purpose": "login",
+      "issued_at": 1767225600,
+      "nonce": "bff-vector-login-nonce-0001",
+      "scope": "gin-admin/bff/v1",
+      "signing_key_id": "sign-a",
+      "authorization": "",
+      "plaintext": "{\"tenant_key\":\"tenant-bff-synthetic\",\"union_id\":\"union-bff-synthetic\",\"login_result_id\":\"login-result-bff-vector-0001\",\"authenticated_at\":1767225600}",
+      "encryption_key_id": "enc-a",
+      "encryption_nonce_base64url": "YmZmLXZlY3Rvci0x",
+      "ciphertext_base64url": "0VNgsZk6NT0EhuMbGx-9iwGUXyHmA_4UZ_3tuezzkX8UurpoW94o6GWtQjoIl_zuosYopJTEKAY6mxHR-ff39i_atLj--gG1iPGIQ48PYIXVZj1WZ64K6835RliNS6yAqavef-jygRG70uJfopM2TDb_XCvjwgLT1DzWYomgfVN0C3nDhZuc7r81VmBoFMgWS7Tt4a86lzwhFgs_nHN4c2NUxOTo",
+      "canonical_request": "BFF1\nPOST\n/bff/v1/login\n\n\nlogin\n1767225600\nbff-vector-login-nonce-0001\ngin-admin/bff/v1\nsign-a\n426b1b619dd8c5c6a1cf88d9ccbd1df11c922d9433b6b68daa4e942c4095e7ad\n",
+      "signature_base64url": "CrUQMiGBWEIqOLW70zFUTeLkE0zqF1rB_q_hV60yiRI"
+    },
+    "refresh_request": {
+      "name": "refresh_request",
+      "method": "POST",
+      "path": "/bff/v1/refresh",
+      "purpose": "refresh",
+      "issued_at": 1767225600,
+      "nonce": "bff-vector-refresh-nonce-0001",
+      "scope": "gin-admin/bff/v1",
+      "signing_key_id": "sign-a",
+      "authorization": "",
+      "plaintext": "{\"refresh_token\":\"RERERERERERERERERERERERERERERERERERERERERE\",\"refresh_attempt_id\":\"refresh-attempt-vector-0001\"}",
+      "encryption_key_id": "enc-a",
+      "encryption_nonce_base64url": "YmZmLXZlY3Rvci0y",
+      "ciphertext_base64url": "_cId6pVpPQFMhtMR47Ksq2n0U2pIbAycpnvNr8XBRr65Ye1JoNkb9Ofxp-Lu6EEf54dAVhK1hhmYeS42aVkURcb1rCrF99Y2gc1ZL36dZkoa81hi6JEte5jausW_JY5oeyyt2LmliNMGqkxASAYDSeCpfUnx965UYn7CyXHziO1p",
+      "canonical_request": "BFF1\nPOST\n/bff/v1/refresh\n\n\nrefresh\n1767225600\nbff-vector-refresh-nonce-0001\ngin-admin/bff/v1\nsign-a\n72cbfa64c7652566ba9cd68a2b13b07d99701d10ce9263b120af8caabfdb0882\n",
+      "signature_base64url": "gUf0zT0rQ6rtZkd8-SXShL9umtVv1Lu_jTiJkCWaMxg"
+    },
+    "me_request": {
+      "name": "me_request",
+      "method": "GET",
+      "path": "/bff/v1/me",
+      "purpose": "interactive",
+      "issued_at": 1767225600,
+      "nonce": "bff-vector-me-nonce-0001",
+      "scope": "gin-admin/bff/v1",
+      "signing_key_id": "sign-old",
+      "authorization": "Bearer bff-vector-access-token-demo",
+      "canonical_request": "BFF1\nGET\n/bff/v1/me\n\nBearer bff-vector-access-token-demo\ninteractive\n1767225600\nbff-vector-me-nonce-0001\ngin-admin/bff/v1\nsign-old\n-\n",
+      "signature_base64url": "39uT8C3oDKHEzUyDHaVCTvJGQFIJJrvjh2KYegpqkKs"
+    },
+    "response": {
+      "name": "response",
+      "method": "POST",
+      "path": "/bff/v1/login",
+      "purpose": "login",
+      "issued_at": 1767225600,
+      "nonce": "bff-vector-login-nonce-0001",
+      "scope": "gin-admin/bff/v1",
+      "signing_key_id": "sign-a",
+      "status": 200,
+      "request_digest": "7dd883dad28e19c93931f11af0071325b37fb72d1545f4714527f791ea100b9e",
+      "plaintext": "{\"access_token\":\"synthetic-access-token\",\"refresh_token\":\"synthetic-refresh-token\",\"session_id\":\"0123456789abcdef0123456789abcdef\"}",
+      "encryption_key_id": "enc-a",
+      "encryption_nonce_base64url": "YmZmLXZlY3Rvci0z",
+      "ciphertext_base64url": "dVL4yNT6vYizxjD-3sjADq1813YC7ZWTD8vhj-T72mWjIzCx6Kpf3erS96XNwRA-ttTvMqkmB0C8Ork1Lsg4cez1pVYzZYS_DekzMjWTF_ALf0RWWBz-ZgD4_OvMDbEO4cOteW3nQoAl1BYSHkqgNsbJu8QDGhRuyBAubUKYQS5fbvhGhibuqhgA13rw8qtEh4fd",
+      "canonical_response": "BFF1-RESPONSE\nPOST\n/bff/v1/login\ngin-admin/bff/v1\nbff-vector-login-nonce-0001\n7dd883dad28e19c93931f11af0071325b37fb72d1545f4714527f791ea100b9e\n1767225600\n200\n72d5c9a1e8aef0b44221cb7934c137aa20f69aac611ebfcc05e43353b1fb71ea\n",
+      "signature_base64url": "T8FAaZObL_3l2v70WWL8q6nzXj0mPAGrhSuA8bY47fg"
+    }
+  }
+}
