@@ -289,23 +289,23 @@
 
 **依赖与前置条件：** 1.1 完成。Q-09 已按 design §2.4 冻结方法、路径、字段、分页、签名规范化和错误映射，本任务落成协议源；Q-12、Q-13 只限制对应目标与审计字段的发布。若引用 1.3 的共享枚举，先等该枚举可用；不为抢进度定义同义枚举。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 1.4 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 按 §2.1 登记登录、刷新、本人、退出、管理分页与变更的 Req/Rsp 及使用到的字段。固定信封号段，逐项登记 `TOKEN_EXPIRED` 和各拒绝类别；用描述符校验编号、枚举分段、缺省/零值含义。
   - 冻结信息只回写同一变更的适用基线/设计契约，不建第二份规划；改动需求语义、放置路径或设计边界时先走变更更新及独立复审。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `bash scripts/gen-proto.sh --check protocol && go test -v -mod=readonly -count=1 -run '^Test_AdminProtocol_' ./protobuf/pb`
   Expected: 源与输出一一对应，字段号和段校验通过；验收测试不得导入被测生成包之外的项目实现。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l protobuf/pb/admin_protocol.pb.go protobuf/pb/error_code.pb.go protobuf/pb/admin_protocol_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.4` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.4` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -314,25 +314,27 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `bash scripts/gen-proto.sh --check protocol && go test -v -mod=readonly -count=1 -run '^Test_AdminProtocol_' ./protobuf/pb`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-1.4/verification-output.txt:1-271：Git Bash 执行，输出 Generated files match: protocol；7 个顶层测试与 110 个子测试全部 PASS，0 SKIP，exit_code=0`、`protobuf/proto/admin_protocol.proto:11-44：BFF v1 20 条 Method+路径路由表、账号绑定唯一写入口、分页 page/page_size 与 items/total/page/page_size、三类版本根；:48-393 登录/刷新/声明/本人/管理分页与变更 Req/Rsp 字段`、`protobuf/proto/error_code.proto:12-54：ErrorCode 单一业务枚举含 UNSPECIFIED=0 占位及 10001–10013，逐码前一行固定 HTTP、同行固定中文公开消息`、`protobuf/pb/admin_protocol_test.go:596 Test_AdminProtocol_ErrorCodes（错误编号/分段/HTTP/消息）、:679 Test_AdminProtocol_Routes（20 条路由与无组侧成员写入口）、:750 Test_AdminProtocol_MessageSchemas（44 条消息字段类型与连续编号）、:828 Test_AdminProtocol_ResponseAdapter（全部 20 个 Rsp 的 SetErrorRsp 与失败显式 code/msg、成功零值省略）、:952 Test_AdminProtocol_VersionRoots、:1016 Test_AdminProtocol_Pagination、:1066 Test_AdminProtocol_ProtoJSON`、`protobuf/pb/admin_protocol.pb.go:1-7 由 protoc-gen-go v1.36.12 生成，:3292-3409 为 rspgen 为 20 个合格 Rsp 追加的 SetErrorRsp；protobuf/pb/error_code.pb.go:1-6 生成头，:33-59 为 UNSPECIFIED 与 10001–10013 生成常量；两者均非手写且 scripts/gen-proto.sh --check protocol 比对一致`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-1-4`
+  - 复核者：`review-1-4`
+  - 复核候选：`tree:e0cba7fe6313c773d9501eb00c7dcd00e9c1150d`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.2 | 待复核 | - |
-  | 项目规范 §3.1.1 | 待复核 | - |
-  | 项目规范 §3.1.7 | 待复核 | - |
-  | 项目规范 §3.1.8 | 待复核 | - |
-  | 项目规范 §3.2.1 | 待复核 | - |
-  | 项目规范 §3.2.2 | 待复核 | - |
-  | 项目规范 §3.2.8 | 待复核 | - |
-  | 代码规范 §3.1.6 | 待复核 | - |
-  | 代码规范 §6.3.3 | 待复核 | - |
-  | 测试规范 §4.1 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.2 | 通过 | `admin_protocol.proto:34-44,48-393` 20 对 Req/Rsp 固定 code=1/msg=2、业务字段从 3 起、分页与三类版本根；`admin_protocol_test.go:828-934,952-1013` 断言失败显式非零/非空、成功零值省略与版本字段；`error_code.proto:12-54` 唯一业务枚举 10001–10013 |
+  | 项目规范 §3.1.1 | 通过 | 源仅 `admin_protocol.proto`（接口契约）与 `error_code.proto`（业务错误枚举），平铺分文件、未建子目录；候选仅 5 个声明路径 |
+  | 项目规范 §3.1.7 | 通过 | 两源文件名符合协议源命名与平铺规则；44 条消息/错误枚举无重名，生成及测试通过 |
+  | 项目规范 §3.1.8 | 通过 | 两源 `:5` 均用 `go_package platform-admin/protobuf/pb;pb`；无 import/子目录/.go；生成码仅依赖标准库与 protobuf 运行时 |
+  | 项目规范 §3.2.1 | 通过 | 一源一生成物平铺同包（`admin_protocol.pb.go:1-7`、`error_code.pb.go:1-6`）；独立 `--check protocol` 输出 Generated files match: protocol |
+  | 项目规范 §3.2.2 | 通过 | 两个生成物均由 `scripts/gen-proto.sh protocol` 暂存生成并后处理；`--check protocol` 退出 0，内容与生成器一致 |
+  | 项目规范 §3.2.8 | 通过 | `admin_protocol.pb.go` 仅标准库/Protobuf 运行时，无业务实现依赖；`admin_protocol_test.go:5-18` 仅导入标准库、Protobuf 运行时与同包 pb 类型，只检查字段/取值 |
+  | 代码规范 §3.1.6 | 通过 | `admin_protocol.proto:7-44,46-393`、`error_code.proto:7-54` 的枚举/消息/字段有中文语义与约束注释；生成 Go 文档注释随源保留 |
+  | 代码规范 §6.3.3 | 通过 | 单一 `admin.ErrorCode` 枚举登记 10001–10013（`error_code.proto:12-54`），生成常量 `error_code.pb.go:31-60`；无同义业务常量，框架段仍归 packet |
+  | 测试规范 §4.1 | 通过 | `admin_protocol_test.go:596-676` 错误编号/HTTP/消息，`:679-747` 20 路由与无组侧成员写，`:750-825` 44 消息字段，`:828-934` 20 Rsp setter/失败和成功 ProtoJSON，`:952-1013` 版本根，`:1016-1063` 分页，`:1066-1096` snake_case；运行期授权/幂等/并发不属本任务 |
+  | 测试规范 §5.3 | 通过 | 断言含具体 got/want（`:654-673,759-787,892-930`），辅助函数标 `t.Helper`（`:529,566,936`），独立子测试内断言；未发现父测试 t.Fatal 截断 |
+
+- **复核结论**：`review-1-4` 独立复核通过；20 条路由、44 条消息、20 个 Rsp 适配与错误枚举完整满足 design §2.4，Q-12/Q-13 未确认策略未发布。
 
 ## Phase 2: Core Logic & Storage Access
 

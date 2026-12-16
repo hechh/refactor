@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package admin;
+
+option go_package = "platform-admin/protobuf/pb;pb";
+
+// ErrorCode 是 admin 业务域错误码的唯一登记点，编号固定为 10001–10013。
+// 0 成功、-1 未知错误与 1–10000 框架运行时错误由 framework/packet 的 ErrorCode 统一登记，
+// 本枚举只登记业务段，禁止另定同语义的框架码。
+// UNSPECIFIED=0 只是 proto3 枚举零值占位，不是业务错误码；Rsp.code=0 表示成功，由响应信封字段承载。
+// 每个业务值同一行的注释是其固定的中文公开消息，紧邻上一行注释固定 HTTP 映射与适用条件。
+enum ErrorCode {
+  // 未指定错误，不得作为失败响应的 code；成功由 Rsp.code=0 表达，不引用本枚举值。
+  UNSPECIFIED = 0; // 未指定；不是业务错误码，不得对外输出
+
+  // HTTP 401；仅当整个请求未执行且会话可按规则恢复时映射，BFF 才可刷新后补发一次。
+  TOKEN_EXPIRED = 10001; // 访问凭证已过期，请刷新后重试
+
+  // HTTP 401；登录身份材料无效、认证失败或凭据不可识别。
+  INVALID_CREDENTIAL = 10002; // 登录凭证无效
+
+  // HTTP 403；会话有效但缺少权限、越权、超出目标范围或触发人工保护规则。
+  FORBIDDEN = 10003; // 无权执行该操作
+
+  // HTTP 503；飞书任职资格暂时不可核验或结果不足以裁决，不得据此禁用或吊销。
+  QUALIFICATION_UNAVAILABLE = 10004; // 账号资格暂时无法核验，请稍后重试
+
+  // HTTP 409；整份配置替换携带的版本与当前版本不一致，整次拒绝且不自动合并。
+  VERSION_CONFLICT = 10005; // 配置版本已变化，请重新读取后重试
+
+  // HTTP 409；刷新重试窗口内旧凭证携带不同尝试 ID 的竞争被拒绝，不因此吊销会话。
+  REFRESH_RETRY_REJECTED = 10006; // 刷新尝试被拒绝，请重新读取会话状态
+
+  // HTTP 503；安全状态不可信或不可用，拒绝受保护访问与刷新，不产生业务副作用。
+  SECURITY_UNAVAILABLE = 10007; // 安全状态暂时不可用，请稍后重试
+
+  // HTTP 400；请求字段、方法、分页等参数校验失败，不进入业务处理。
+  INVALID_REQUEST = 10008; // 请求参数无效
+
+  // HTTP 401；账号被禁用、暂停或当前不允许登录。
+  ACCOUNT_DISABLED = 10009; // 账号已被禁用
+
+  // HTTP 401；登录声明无效、过期、租户不符或已被消费，不建立会话。
+  LOGIN_DECLARATION_REJECTED = 10010; // 登录声明无效或已过期
+
+  // HTTP 404；请求的目标资源不存在或不向当前主体公开。
+  RESOURCE_NOT_FOUND = 10011; // 请求的资源不存在
+
+  // HTTP 500；业务域内部故障，对外不披露内部原因；框架段 INTERNAL 由 framework/packet 登记。
+  INTERNAL = 10012; // 服务内部错误
+
+  // HTTP 401；刷新重试窗口外证实旧 Refresh Token 重用，吊销对应会话并要求重新登录。
+  REFRESH_REUSED = 10013; // 刷新凭证已被重复使用，请重新登录
+}

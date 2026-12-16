@@ -1,0 +1,393 @@
+syntax = "proto3";
+
+package admin;
+
+option go_package = "platform-admin/protobuf/pb;pb";
+
+// 本文件冻结 BFF v1 的业务明文消息，基础路径为 /bff/v1；字段名使用 ProtoJSON 的 snake_case。
+// 所有业务消息都位于 BFF v1 签名保护的信封内；签名信封、请求/响应规范字节、时间窗和密钥轮换
+// 由 framework/middleware 的 BFF v1 传输适配实现，不在此镜像。访问凭证只经 Authorization: Bearer 提交。
+//
+// BFF v1 路由表（Method 与完整路径固定；同一 Req 只对应一条路由）：
+// POST /bff/v1/login -> AdminLoginReq
+// POST /bff/v1/refresh -> AdminRefreshReq
+// POST /bff/v1/logout -> AdminLogoutReq
+// GET /bff/v1/me -> AdminProfileReq
+// GET /bff/v1/me/permissions -> AdminEffectivePermissionsReq
+// GET /bff/v1/accounts -> AdminListAccountsReq
+// GET /bff/v1/accounts/{account_id} -> AdminGetAccountReq
+// GET /bff/v1/accounts/{account_id}/bindings -> AdminGetAccountBindingsReq
+// PUT /bff/v1/accounts/{account_id}/bindings -> AdminReplaceAccountBindingsReq
+// POST /bff/v1/accounts/{account_id}/enabled -> AdminSetAccountEnabledReq
+// GET /bff/v1/role-groups -> AdminListRoleGroupsReq
+// POST /bff/v1/role-groups -> AdminCreateRoleGroupReq
+// GET /bff/v1/role-groups/{group_id} -> AdminGetRoleGroupReq
+// PUT /bff/v1/role-groups/{group_id} -> AdminUpdateRoleGroupReq
+// DELETE /bff/v1/role-groups/{group_id} -> AdminDeleteRoleGroupReq
+// POST /bff/v1/role-groups/{group_id}/enabled -> AdminSetRoleGroupEnabledReq
+// POST /bff/v1/role-groups/{group_id}/copy -> AdminCopyRoleGroupReq
+// PUT /bff/v1/role-groups/{group_id}/permissions -> AdminReplaceRoleGroupPermissionsReq
+// PUT /bff/v1/role-groups/{group_id}/delegates -> AdminReplaceRoleGroupDelegatesReq
+// GET /bff/v1/audits -> AdminListAuditsReq
+//
+// 账号绑定是成员关系的唯一整份写入口；角色组详情只读携带权限、成员和委派名单，不存在组侧成员写入消息或路由。
+// 所有 Rsp 固定 code=1（int32，0 成功且可省略）与 msg=2（string，失败时非空公开兼容消息），业务字段从 3 开始。
+// 时间字段均为 UTC Unix 秒（int64）；0 表示未设置或从未发生。布尔字段使用 proto 原生 bool。
+// 分页约定（GET /accounts、GET /role-groups、GET /audits 共用）：
+// page 从 1 开始，缺省或 0 视为 1，负数返回 INVALID_REQUEST。
+// page_size 默认 20，最大 100；缺省或 0 取 20，小于 0 或大于 100 返回 INVALID_REQUEST。
+// 响应固定 items、total、page、page_size：page 与 page_size 回显实际生效值，total 为总条目数，
+// 页码超过末页时 items 为空且 total 不变；各列表不定义额外筛选字段。
+// 列表排序以列表自身的次级键加唯一 ID 保证稳定分页；方向在各列表响应注释中固定。
+// 版本根语义：账号绑定版本 binding_version（按账号）、组权限项版本 permission_version（按组）、
+// 组委派名单版本 delegation_version（按组）初始均为 1；任何改变对应配置集合的成功写入
+// （含自动授予/撤销、清理及删除仍绑定组时的连带解绑）均使对应受影响版本加 1，且不复用会话或账号代次。
+
+// AdminLoginReq 是 POST /bff/v1/login 的请求体，承载 BFF 签名保护的短期身份声明。
+// 登录只能凭这四个声明字段和 BFF 签名建立身份，不接收授权码、open_id 或自报资格。
+message AdminLoginReq {
+  string tenant_key = 1;       // 企业租户标识；与签名 scope、Gin 配置的租户匹配。
+  string union_id = 2;         // 飞书 union_id；仅与 tenant_key 联合关联账号。
+  string login_result_id = 3;  // BFF 独立登录结果 ID；有界字符串，成功仅消费一次，不套用内部 32 位 ID 规则。
+  int64 authenticated_at = 4;  // OAuth 认证时间（UTC Unix 秒）；不早于当前时间 60 秒且不晚于当前时间 5 秒。
+}
+
+// AdminLoginRsp 是 POST /bff/v1/login 的成功结果；失败时只使用 code/msg 信封字段。
+// 凭据为不透明随机值（至少 32 字节，base64url 无填充），不得写入浏览器 Cookie 或日志。
+message AdminLoginRsp {
+  int32 code = 1;                          // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;                          // 失败时的非空公开兼容消息；调用方按 code 判断。
+  string access_token = 3;                 // 访问凭证；仅经 Authorization: Bearer 提交。
+  string refresh_token = 4;                // 刷新凭证；仅由 BFF 托管，不直接下发浏览器。
+  string session_id = 5;                   // 新建会话的 32 位小写十六进制 ID。
+  int64 access_token_expires_at = 6;       // Access Token 当前滑动窗口到期时间（UTC Unix 秒）。
+  int64 last_qualified_activity_at = 7;    // 最近一次合格主动操作时间（UTC Unix 秒）；初始等于首次登录时间。
+  int64 absolute_expires_at = 8;           // 会话绝对到期时间（UTC Unix 秒）；不因活动或刷新延长。
+}
+
+// AdminRefreshReq 是 POST /bff/v1/refresh 的请求体，以 Refresh Token 和尝试 ID 提交轮换。
+message AdminRefreshReq {
+  string refresh_token = 1;       // 当前或上一枚由 BFF 托管的 Refresh Token（不透明 base64url 值）。
+  string refresh_attempt_id = 2;  // BFF 独立刷新尝试 ID；有界字符串，同一会话内唯一，不套用内部 32 位 ID 规则。
+}
+
+// AdminRefreshRsp 是 POST /bff/v1/refresh 的成功结果；重试命中时返回同一次轮换的同一对 Token。
+message AdminRefreshRsp {
+  int32 code = 1;                          // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;                          // 失败时的非空公开兼容消息；调用方按 code 判断。
+  string access_token = 3;                 // 本次轮换签发的访问凭证。
+  string refresh_token = 4;                // 本次轮换签发的新刷新凭证。
+  string session_id = 5;                   // 所属会话的 32 位小写十六进制 ID；刷新不改变会话。
+  string refresh_attempt_id = 6;           // 本次成功轮换绑定的刷新尝试 ID。
+  int64 access_token_expires_at = 7;       // Access Token 当前滑动窗口到期时间（UTC Unix 秒）。
+  int64 last_qualified_activity_at = 8;    // 最近一次合格主动操作时间（UTC Unix 秒）；刷新不更新它。
+  int64 absolute_expires_at = 9;           // 会话绝对到期时间（UTC Unix 秒）；刷新不延长它。
+}
+
+// AdminLogoutReq 是 POST /bff/v1/logout 的空请求体；当前会话由 Authorization: Bearer 确定，只结束该会话。
+message AdminLogoutReq {}
+
+// AdminLogoutRsp 是 POST /bff/v1/logout 的结果；成功只结束当前会话，不影响同账号其他会话。
+message AdminLogoutRsp {
+  int32 code = 1;  // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;  // 失败时的非空公开兼容消息；调用方按 code 判断。
+}
+
+// AdminProfileReq 是 GET /bff/v1/me 的空请求；当前账号由 Bearer 会话确定。
+message AdminProfileReq {}
+
+// AdminProfileRsp 是 GET /bff/v1/me 返回的本人资料；只读，不包含人工状态或授权配置。
+message AdminProfileRsp {
+  int32 code = 1;            // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;            // 失败时的非空公开兼容消息；调用方按 code 判断。
+  string account_id = 3;     // 当前会话所属账号的 32 位小写十六进制 ID。
+  string union_id = 4;       // 当前账号的飞书 union_id。
+  string name = 5;           // 飞书资料姓名。
+  string avatar_url = 6;     // 飞书资料头像地址。
+  string department = 7;     // 飞书资料部门。
+  string job_title = 8;      // 飞书资料职位。
+}
+
+// AdminEffectivePermissionsReq 是 GET /bff/v1/me/permissions 的空请求；有效权限由当前会话裁决。
+message AdminEffectivePermissionsReq {}
+
+// AdminEffectivePermissionsRsp 是 GET /bff/v1/me/permissions 的结果。
+message AdminEffectivePermissionsRsp {
+  int32 code = 1;  // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;  // 失败时的非空公开兼容消息；调用方按 code 判断。
+  // 当前有效权限的稳定标识集合，按字典序升序且不重复；仅允许七项：
+  // assign_account_permissions、copy_role_permissions、create_role_permissions、delete_role_permissions、
+  // edit_role_permissions、view_account_permissions、view_role_permissions。
+  repeated string permissions = 3;
+}
+
+// AdminListAccountsReq 是 GET /bff/v1/accounts 的分页查询；不定义额外筛选字段。
+message AdminListAccountsReq {
+  int32 page = 1;       // 页码，从 1 开始；缺省或 0 视为 1，负数无效。
+  int32 page_size = 2;  // 每页大小；默认 20，最大 100；缺省或 0 取 20。
+}
+
+// AdminAccount 是账号列表与详情共用的只读账号视图，不暴露凭证、内部代次或资格证据版本。
+message AdminAccount {
+  string account_id = 1;         // 32 位小写十六进制账号 ID。
+  string union_id = 2;           // 飞书 union_id；同租户内唯一。
+  string name = 3;               // 飞书资料姓名。
+  string avatar_url = 4;         // 飞书资料头像地址。
+  string department = 5;         // 飞书资料部门。
+  string job_title = 6;          // 飞书资料职位。
+  bool manually_disabled = 7;    // 人工禁用标记；true 为人工禁用，false 为未人工禁用，不等同于当前可登录。
+  bool super_admin = 8;          // 当前已核验的有效超管资格；资格暂不可核验时不得据此当作已确认超管。
+  uint64 binding_version = 9;    // 账号绑定配置版本根；初值 1，成功改变绑定集合后加 1。
+  int64 last_verified_at = 10;   // 最近成功确认在职时间（UTC Unix 秒）；0 表示从未确认。
+  int64 created_at = 11;         // 账号创建时间（UTC Unix 秒）。
+  int64 updated_at = 12;         // 账号最近更新时间（UTC Unix 秒）。
+}
+
+// AdminListAccountsRsp 是 GET /bff/v1/accounts 的分页结果。
+// items 固定按 created_at 降序、account_id 降序排列，唯一 ID 作为稳定分页的次级键。
+message AdminListAccountsRsp {
+  int32 code = 1;              // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;              // 失败时的非空公开兼容消息；调用方按 code 判断。
+  repeated AdminAccount items = 3;  // 当前页账号，按 created_at 降序、account_id 降序。
+  int64 total = 4;             // 总账号条目数。
+  int32 page = 5;              // 实际生效页码，至少为 1。
+  int32 page_size = 6;         // 实际生效每页大小，范围 1–100。
+}
+
+// AdminGetAccountReq 是 GET /bff/v1/accounts/{account_id} 的请求。
+message AdminGetAccountReq {
+  string account_id = 1;  // 路径参数 account_id；32 位小写十六进制账号 ID。
+}
+
+// AdminGetAccountRsp 是 GET /bff/v1/accounts/{account_id} 的结果。
+message AdminGetAccountRsp {
+  int32 code = 1;         // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;         // 失败时的非空公开兼容消息；调用方按 code 判断。
+  AdminAccount account = 3;  // 账号只读视图。
+}
+
+// AdminGetAccountBindingsReq 是 GET /bff/v1/accounts/{account_id}/bindings 的请求。
+message AdminGetAccountBindingsReq {
+  string account_id = 1;  // 路径参数 account_id；32 位小写十六进制账号 ID。
+}
+
+// AdminGetAccountBindingsRsp 返回账号绑定版本根及其当前绑定的角色组；GET 不改变版本。
+message AdminGetAccountBindingsRsp {
+  int32 code = 1;                  // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;                  // 失败时的非空公开兼容消息；调用方按 code 判断。
+  uint64 binding_version = 3;      // 账号当前绑定配置版本根，初值 1。
+  repeated string group_ids = 4;   // 该账号全部绑定的角色组 ID，按字典序升序且不重复。
+}
+
+// AdminReplaceAccountBindingsReq 是 PUT /bff/v1/accounts/{account_id}/bindings 的整份替换请求。
+// 以相对于当前集合的 add/remove 表达目标绑定集合并必须携带最新 binding_version；
+// add 与 remove 不得有交集、各自不得重复。版本不匹配返回 VERSION_CONFLICT，整次拒绝且不自动合并。
+message AdminReplaceAccountBindingsReq {
+  string account_id = 1;                   // 路径参数 account_id；32 位小写十六进制账号 ID。
+  uint64 binding_version = 2;              // 提交时读取的账号绑定版本根；必须等于当前版本。
+  repeated string add_group_ids = 3;       // 要新增绑定的角色组 ID，不重复。
+  repeated string remove_group_ids = 4;    // 要移除绑定的角色组 ID，不重复；不得与 add_group_ids 相交。
+}
+
+// AdminReplaceAccountBindingsRsp 返回整份替换后的账号绑定版本；实际改变绑定集合的成功写入使版本加 1。
+message AdminReplaceAccountBindingsRsp {
+  int32 code = 1;                // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;                // 失败时的非空公开兼容消息；调用方按 code 判断。
+  uint64 binding_version = 3;    // 写入成功后该账号的最新绑定版本根。
+}
+
+// AdminSetAccountEnabledReq 是 POST /bff/v1/accounts/{account_id}/enabled 的请求。
+message AdminSetAccountEnabledReq {
+  string account_id = 1;  // 路径参数 account_id；32 位小写十六进制账号 ID。
+  bool enabled = 2;       // 期望的人工启用状态；true 为启用（仍需在职资格与实时授权），false 为禁用。
+}
+
+// AdminSetAccountEnabledRsp 是 POST /bff/v1/accounts/{account_id}/enabled 的结果。
+message AdminSetAccountEnabledRsp {
+  int32 code = 1;  // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;  // 失败时的非空公开兼容消息；调用方按 code 判断。
+}
+
+// AdminListRoleGroupsReq 是 GET /bff/v1/role-groups 的分页查询；不定义额外筛选字段。
+message AdminListRoleGroupsReq {
+  int32 page = 1;       // 页码，从 1 开始；缺省或 0 视为 1，负数无效。
+  int32 page_size = 2;  // 每页大小；默认 20，最大 100；缺省或 0 取 20。
+}
+
+// AdminRoleGroupSummary 是角色组列表项的只读摘要；不携带权限、成员或委派名单数组。
+message AdminRoleGroupSummary {
+  string group_id = 1;              // 32 位小写十六进制角色组 ID。
+  string name = 2;                  // 角色组展示名；不参与授权或内置判定。
+  bool built_in = 3;                // 是否为内置超管组；内置组不可编辑、复制、启用、停用或删除。
+  bool enabled = 4;                 // 组启停状态；停用组不贡献权限，但保留成员绑定。
+  uint64 permission_version = 5;    // 该组权限项配置版本根；初值 1，成功改变权限项集合后加 1。
+  uint64 delegation_version = 6;    // 该组委派名单配置版本根；初值 1，成功改变名单集合后加 1。
+  int64 created_at = 7;             // 角色组创建时间（UTC Unix 秒）。
+  int64 updated_at = 8;             // 角色组最近更新时间（UTC Unix 秒）。
+}
+
+// AdminListRoleGroupsRsp 是 GET /bff/v1/role-groups 的分页结果。
+// items 固定按 created_at 降序、group_id 降序排列，唯一 ID 作为稳定分页的次级键。
+message AdminListRoleGroupsRsp {
+  int32 code = 1;                              // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;                              // 失败时的非空公开兼容消息；调用方按 code 判断。
+  repeated AdminRoleGroupSummary items = 3;    // 当前页角色组摘要，按 created_at 降序、group_id 降序。
+  int64 total = 4;                             // 总角色组条目数。
+  int32 page = 5;                              // 实际生效页码，至少为 1。
+  int32 page_size = 6;                         // 实际生效每页大小，范围 1–100。
+}
+
+// AdminGetRoleGroupReq 是 GET /bff/v1/role-groups/{group_id} 的请求。
+message AdminGetRoleGroupReq {
+  string group_id = 1;  // 路径参数 group_id；32 位小写十六进制角色组 ID。
+}
+
+// AdminRoleGroupDetail 是角色组详情的只读视图，携带权限项、成员与委派名单；这些数组没有写入口在此模型上。
+message AdminRoleGroupDetail {
+  string group_id = 1;                          // 32 位小写十六进制角色组 ID。
+  string name = 2;                              // 角色组展示名；不参与授权或内置判定。
+  bool built_in = 3;                            // 是否为内置超管组。
+  bool enabled = 4;                             // 组启停状态；停用组不贡献权限，但保留成员绑定。
+  uint64 permission_version = 5;                // 该组权限项配置版本根；初值 1。
+  uint64 delegation_version = 6;                // 该组委派名单配置版本根；初值 1。
+  repeated string permission_ids = 7;           // 该组权限项稳定标识，按字典序升序且不重复。
+  repeated string member_account_ids = 8;       // 绑定到该组的账号 ID，按字典序升序且不重复；只读，成员写入只走账号绑定入口。
+  repeated string delegate_account_ids = 9;     // 该组「谁可分配」委派名单账号 ID，按字典序升序且不重复。
+  int64 created_at = 10;                        // 角色组创建时间（UTC Unix 秒）。
+  int64 updated_at = 11;                        // 角色组最近更新时间（UTC Unix 秒）。
+}
+
+// AdminGetRoleGroupRsp 是 GET /bff/v1/role-groups/{group_id} 的结果，同时返回组权限项版本与组委派版本。
+message AdminGetRoleGroupRsp {
+  int32 code = 1;                      // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;                      // 失败时的非空公开兼容消息；调用方按 code 判断。
+  AdminRoleGroupDetail group = 3;      // 角色组只读详情。
+}
+
+// AdminCreateRoleGroupReq 是 POST /bff/v1/role-groups 的新建请求；不能创建内置组。
+message AdminCreateRoleGroupReq {
+  string name = 1;                          // 展示名；不能由内置判定推断。
+  repeated string permission_ids = 2;       // 初始权限项完整集合；仅七项稳定标识，不重复。
+  bool enabled = 3;                         // 初始启停状态；缺省 false 为停用。
+}
+
+// AdminCreateRoleGroupRsp 是 POST /bff/v1/role-groups 的结果；新组 version 根初值为 1。
+message AdminCreateRoleGroupRsp {
+  int32 code = 1;          // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;          // 失败时的非空公开兼容消息；调用方按 code 判断。
+  string group_id = 3;     // 新建角色组的 32 位小写十六进制 ID。
+}
+
+// AdminUpdateRoleGroupReq 是 PUT /bff/v1/role-groups/{group_id} 的请求；只编辑展示名。
+// 启停、权限项与委派名单各有独立写入入口，不走本请求。
+message AdminUpdateRoleGroupReq {
+  string group_id = 1;  // 路径参数 group_id；32 位小写十六进制角色组 ID。
+  string name = 2;      // 新的角色组展示名；不参与授权或内置判定。
+}
+
+// AdminUpdateRoleGroupRsp 是 PUT /bff/v1/role-groups/{group_id} 的结果。
+message AdminUpdateRoleGroupRsp {
+  int32 code = 1;  // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;  // 失败时的非空公开兼容消息；调用方按 code 判断。
+}
+
+// AdminDeleteRoleGroupReq 是 DELETE /bff/v1/role-groups/{group_id} 的请求；内置组不可删除。
+message AdminDeleteRoleGroupReq {
+  string group_id = 1;  // 路径参数 group_id；32 位小写十六进制角色组 ID。
+}
+
+// AdminDeleteRoleGroupRsp 是 DELETE /bff/v1/role-groups/{group_id} 的结果；历史审计不随删组消失。
+message AdminDeleteRoleGroupRsp {
+  int32 code = 1;  // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;  // 失败时的非空公开兼容消息；调用方按 code 判断。
+}
+
+// AdminSetRoleGroupEnabledReq 是 POST /bff/v1/role-groups/{group_id}/enabled 的请求。
+message AdminSetRoleGroupEnabledReq {
+  string group_id = 1;  // 路径参数 group_id；32 位小写十六进制角色组 ID。
+  bool enabled = 2;     // 期望的组启停状态；true 为启用，false 为停用。
+}
+
+// AdminSetRoleGroupEnabledRsp 是 POST /bff/v1/role-groups/{group_id}/enabled 的结果。
+message AdminSetRoleGroupEnabledRsp {
+  int32 code = 1;  // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;  // 失败时的非空公开兼容消息；调用方按 code 判断。
+}
+
+// AdminCopyRoleGroupReq 是 POST /bff/v1/role-groups/{group_id}/copy 的请求；内置组不可复制。
+// 新组复制源组权限项，委派名单为空；新组的权限项与委派版本根均从 1 开始。
+message AdminCopyRoleGroupReq {
+  string group_id = 1;  // 路径参数 group_id，表示源角色组；32 位小写十六进制 ID。
+  string name = 2;      // 新角色组展示名。
+  bool enabled = 3;     // 新组初始启停状态；缺省 false 为停用。
+}
+
+// AdminCopyRoleGroupRsp 是 POST /bff/v1/role-groups/{group_id}/copy 的结果。
+message AdminCopyRoleGroupRsp {
+  int32 code = 1;       // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;       // 失败时的非空公开兼容消息；调用方按 code 判断。
+  string group_id = 3;  // 新建副本角色组的 32 位小写十六进制 ID。
+}
+
+// AdminReplaceRoleGroupPermissionsReq 是 PUT /bff/v1/role-groups/{group_id}/permissions 的整份替换请求。
+// permission_ids 是完整目标集合，必须携带最新 permission_version；版本不匹配返回 VERSION_CONFLICT。
+message AdminReplaceRoleGroupPermissionsReq {
+  string group_id = 1;                    // 路径参数 group_id；32 位小写十六进制角色组 ID。
+  uint64 permission_version = 2;          // 提交时读取的该组权限项版本根；必须等于当前版本。
+  repeated string permission_ids = 3;     // 完整目标权限项集合；仅七项稳定标识，不重复。
+}
+
+// AdminReplaceRoleGroupPermissionsRsp 返回整份替换后的组权限项版本；实际改变权限项集合的成功写入使版本加 1。
+message AdminReplaceRoleGroupPermissionsRsp {
+  int32 code = 1;                    // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;                    // 失败时的非空公开兼容消息；调用方按 code 判断。
+  uint64 permission_version = 3;     // 写入成功后该组的最新权限项版本根。
+}
+
+// AdminReplaceRoleGroupDelegatesReq 是 PUT /bff/v1/role-groups/{group_id}/delegates 的整份替换请求。
+// delegate_account_ids 是完整目标名单，必须携带最新 delegation_version；仅有效超管可维护，版本不匹配返回 VERSION_CONFLICT。
+message AdminReplaceRoleGroupDelegatesReq {
+  string group_id = 1;                          // 路径参数 group_id；32 位小写十六进制角色组 ID。
+  uint64 delegation_version = 2;                // 提交时读取的该组委派名单版本根；必须等于当前版本。
+  repeated string delegate_account_ids = 3;     // 完整目标委派账号 ID 集合，不重复。
+}
+
+// AdminReplaceRoleGroupDelegatesRsp 返回整份替换后的组委派名单版本；实际改变名单集合的成功写入使版本加 1。
+message AdminReplaceRoleGroupDelegatesRsp {
+  int32 code = 1;                    // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;                    // 失败时的非空公开兼容消息；调用方按 code 判断。
+  uint64 delegation_version = 3;     // 写入成功后该组的最新委派名单版本根。
+}
+
+// AdminListAuditsReq 是 GET /bff/v1/audits 的分页查询；不定义额外筛选字段。
+message AdminListAuditsReq {
+  int32 page = 1;       // 页码，从 1 开始；缺省或 0 视为 1，负数无效。
+  int32 page_size = 2;  // 每页大小；默认 20，最大 100；缺省或 0 取 20。
+}
+
+// AdminAudit 是操作记录列表的只读条目；前后快照为服务端按允许字段生成的受控文本，不包含凭证、密钥或原始回调体。
+// 本契约不固定快照内部结构、补记、告警或保留策略（Q-13 未确认分支保持保守）。
+message AdminAudit {
+  string audit_id = 1;           // 32 位小写十六进制审计 ID。
+  string source = 2;             // 操作来源标识，例如人工接口、自动同步或事件处理。
+  string actor_type = 3;         // 操作人类型，例如账号或自动来源。
+  string actor_id = 4;           // 操作人账号 ID 或自动来源标识。
+  string action = 5;             // 已执行动作的稳定标识。
+  string target_type = 6;        // 目标对象类型。
+  string target_id = 7;          // 目标对象稳定 ID；目标删除后仍保留。
+  string before_snapshot = 8;    // 生效前允许字段的快照文本；空串表示无前态，不承载凭证或原始回调体。
+  string after_snapshot = 9;     // 生效后允许字段的快照文本；空串表示无后态，不承载凭证或原始回调体。
+  int64 occurred_at = 10;        // 动作生效时间（UTC Unix 秒）。
+  string trace_id = 11;          // 关联本次操作的链路标识。
+}
+
+// AdminListAuditsRsp 是 GET /bff/v1/audits 的分页结果。
+// items 固定按 occurred_at 降序、audit_id 降序排列，唯一 ID 作为稳定分页的次级键。
+message AdminListAuditsRsp {
+  int32 code = 1;            // 0 成功且可省略；失败为非零业务错误码。
+  string msg = 2;            // 失败时的非空公开兼容消息；调用方按 code 判断。
+  repeated AdminAudit items = 3;  // 当前页历史操作记录，按 occurred_at 降序、audit_id 降序。
+  int64 total = 4;           // 总历史审计条目数。
+  int32 page = 5;            // 实际生效页码，至少为 1。
+  int32 page_size = 6;       // 实际生效每页大小，范围 1–100。
+}
