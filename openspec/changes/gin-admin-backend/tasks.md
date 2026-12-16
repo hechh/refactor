@@ -638,25 +638,25 @@
 
 **依赖与前置条件：** 2.1、2.2、2.3 的对应入口就绪。已确认的会话期限和不复活行为可先用注入时钟；Q-09/Q-11 已按 design §2.4 冻结精确边缘、凭证封装、保留与版本根。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.4 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 以独立声明 ID 与新会话同事务完成消费；具备可信在职证据才签发。实现活动、到龄拒绝、吊销、超管资格代次、当前和历史刷新证明及同尝试结果取回，不刷新硬上限或扩大吊销范围。 对声明过期、跨租户和重复使用先拒绝；首次普通账号建号与留痕、消费声明与建立会话按设计共享相应提交边界。
   - 显式覆盖 AC-16/17 在 Authenticate 和 Refresh：到龄不更新活动、不吊销，恢复时重验代次和期限。Use-case 只给出实际未执行的可恢复过期；HTTP 映射和未知响应策略分别在 3.5 / 3.7 校验。 期限测试以确认精度检查紧邻边界的前、等于、后；不把失败、轮询、静默刷新或浏览器标记计作主动操作。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(Login|Authenticate|Refresh|Logout|RecordActivity)_' ./internal/module/admin`
   Expected: 核对并发唯一声明消费、三类期限、同尝试取回与不同尝试竞争、重用吊销范围、停用恢复及禁止的活动记录或签发。
   Run: `go test -mod=readonly -run '^$' -bench '^Benchmark_Refresh$' -benchmem ./internal/module/admin`
   Expected: 记录受测轮换路径的替身基线，不据此断言真实存储性能。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/session.go internal/module/admin/session_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.4` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.4` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -665,31 +665,43 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -race -count=10 -run '^Test_(Login|Authenticate|Refresh|Logout|RecordActivity)_' ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/test-output.txt：退出码 0；25 个顶层测试各 10 次共 250 顶层 PASS，含子测试共 1100 PASS，0 FAIL，0 SKIP；CGO_ENABLED=1 且 PATH 含 D:/TDM-GCC-64/bin。`、`internal/module/admin/session_test.go:1054 Test_Login_FirstLoginPersistsAccountAuditSessionAndConsumption：[BR-01/AC-01] 首次登录建号/资料/审计、会话与消费同事务及摘要断言。`、`internal/module/admin/session_test.go:1224 Test_Login_DuplicateDeclarationRejectedBeforeQualification：[BR-01/AC-03] 重复声明先拒绝不查资格，并发同登录结果只建一条会话。`、`internal/module/admin/session_test.go:1461 Test_Authenticate_ValidAndAccessWindowBoundaries：[BR-09/AC-23] Access 窗口前 1 微秒允许、等于及之后 TOKEN_EXPIRED 且无副作用。`、`internal/module/admin/session_test.go:1519 Test_Authenticate_IdleAndAbsoluteHardLimits：[BR-09/AC-24] 闲置与 [BR-09/AC-25] 绝对上限前/相等/后边界，验证硬上限不伪造 TOKEN_EXPIRED。`、`internal/module/admin/session_test.go:1624 Test_Authenticate_QualificationStalenessRecovery：[BR-07/AC-16] 到龄暂拒及 [BR-07/AC-17] 恢复后仍重验期限/吊销。`、`internal/module/admin/session_test.go:1789 Test_Authenticate_SuperAdminPrivilegeGenerationAndRefresh：[BR-08/AC-19] 暂挂恢复、UNAVAILABLE 期间新登录恢复后不升权；[BR-08/AC-21] 新授予旧会话及刷新不升权。`、`internal/module/admin/session_test.go:2034 Test_Refresh_SameAttemptRetryWithinWindowAndBoundary：[BR-10/AC-28] 同尝试取回不轮换及 [BR-10/AC-30] 3 秒边界重用吊销。`、`internal/module/admin/session_test.go:2088 Test_Refresh_WindowCompetingAttemptRejectedWithoutRevocation：[BR-10/AC-29] 窗口内不同尝试仅拒绝记告警不吊销。`、`internal/module/admin/session_test.go:2128 Test_Refresh_ConcurrentSameAndCompetingAttempts：真实 goroutine+通道屏障的同尝试并发取回与不同尝试并发竞争，验证恰好一次轮换/预期拒绝/无非法副作用。`、`internal/module/admin/session_test.go:2296 Test_Refresh_ReuseRevokesOnlyCorrespondingSession：[BR-10/AC-30] 重用吊销范围仅所属会话。`、`internal/module/admin/session_test.go:2646 Test_Refresh_InvalidInputsAndProtectionFailures：未知合法随机 Refresh 凭证 INVALID_CREDENTIAL 且不误判重用不告警不变更；封装/解封失败原子性。`、`internal/module/admin/session_test.go:2755 Test_Logout_RevokesOnlyCurrentSession：[BR-09/AC-27] 仅当前会话失效；:2861/:2954 覆盖 [BR-09/AC-26] 成功交互记账与失败/非交互不记账；:3246 SQLite GORM 往返。`。
+- **行为证据**：命令 `go test -mod=readonly -run '^$' -bench '^Benchmark_Refresh$' -benchmem ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/benchmark-output.txt：退出码 0；Benchmark_Refresh-28 188625 次，6915 ns/op，9208 B/op，91 allocs/op，28 cpus/gomaxprocs，go1.27.4 windows/amd64，Intel(R) Core(TM) i7-14700F。`、`.superpowers/sdd/gin-admin-backend/task-2.4/environment.txt：实际主机为 Windows 11 家庭版 22631、CHINAMI-OL6OHAI、Manufacturer=edianyun、HypervisorPresent=True、20 核 28 逻辑 CPU i7-14700F、68.5GB 内存；无容器环境变量/无可用 Docker daemon；非容器、虚拟化、可能共享开发主机且未作独占隔离，无法从 guest 证实是否共享物理机。`、`internal/module/admin/session_test.go:3349 Benchmark_Refresh：进程内会话/事务替身上的成功轮换路径基线；只作观测，不外推真实存储性能。`。
+- **行为证据**：命令 `go test -mod=readonly -count=1 ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/package-test-output.txt：ok platform-admin/internal/module/admin 0.049s。`。
+- **行为证据**：命令 `go test -mod=readonly -race -count=1 ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/race-package-output.txt：ok platform-admin/internal/module/admin 1.441s（CGO_ENABLED=1）。`。
+- **行为证据**：命令 `go vet -mod=readonly ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/vet-output.txt：无输出，退出码 0。`。
+- **行为证据**：命令 `gofmt -l internal/module/admin/session.go internal/module/admin/session_test.go`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/gofmt-output.txt：无列出路径。`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/rulecheck-output.txt：rulecheck: 通过。`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/workflow-check.txt：Workflow structure check: OK；Implementation anchors not checked。用捆绑 Python 执行。`。
+- **行为证据**：命令 `openspec status --change gin-admin-backend --json`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/openspec-status.json：changeRoot=E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend。`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir openspec/changes/gin-admin-backend --task 2.4 --base bcb1ce5d0bb4301988665b22833ee2c367e813ac --id-only`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/snapshot-before.txt 与 snapshot-after.txt 均为 tree:eb28e77c1324726e15cc1847980bb5dd9a50c1bc；前后一致。`。
+- **行为证据**：命令 `git status --short --untracked-files=all`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.4/git-status.txt：仅 ?? internal/module/admin/session.go 与 ?? internal/module/admin/session_test.go 为本实现者新增；另有主执行者回填的 M openspec/changes/gin-admin-backend/tasks.md；head.txt 记录 HEAD=bcb1ce5d0bb4301988665b22833ee2c367e813ac。`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-2-4`
+  - 复核者：`review-2-4`
+  - 复核候选：`tree:eb28e77c1324726e15cc1847980bb5dd9a50c1bc`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.2 | 待复核 | - |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.4.8 | 待复核 | - |
-  | 项目规范 §3.4.9 | 待复核 | - |
-  | 项目规范 §3.4.10 | 待复核 | - |
-  | 代码规范 §6.6.5 | 待复核 | - |
-  | 代码规范 §8.1.3 | 待复核 | - |
-  | 代码规范 §8.2.2 | 待复核 | - |
-  | 代码规范 §9.2.1 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 测试规范 §4.2.1 | 待复核 | - |
-  | 测试规范 §4.2.2 | 待复核 | - |
-  | 测试规范 §4.2.3 | 待复核 | - |
-  | 测试规范 §4.2.5 | 待复核 | - |
-  | 测试规范 §4.3 | 待复核 | - |
-  | 测试规范 §5.1 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.2 | 通过 | 失败码取 `pb.ErrorCode_*`（`session.go:247,253,588,842,934`），无自建同义码；`TOKEN_EXPIRED` 仅可恢复未执行时（`:584-589`） |
+  | 项目规范 §1.4 | 通过 | 会话/消费/历史/重试表与行转换均在 admin 私有（`session.go:1205-1525`）；接口由使用方定义（`:56-91,1205-1226`）；替身仅测试 |
+  | 项目规范 §3.4.8 | 通过 | 仅同包 `session.go`/`session_test.go`；无 init/跨模块私有实现；SQL/表名常量均在 admin（`:50-54,1225-1525`） |
+  | 项目规范 §3.4.9 | 通过 | 签发/轮换/吊销/活动规则归 admin（`:353-1201`）；framework/shared 不持权威状态 |
+  | 项目规范 §3.4.10 | 通过 | 对外仅最小身份结果 `AuthenticatedSession`（`:118-126`）与必要凭证；无跨模块表键访问 |
+  | 代码规范 §6.6.5 | 通过 | 无自动重试，commit 结果未知不重试由 store 保证；错误用 `%w` 保留原因 |
+  | 代码规范 §8.1.3 | 通过 | I/O 入口 ctx 首参：Login:353/Authenticate:564/Refresh:754/Logout:1117/RecordActivity:1155 及 ledger；不存 context |
+  | 代码规范 §8.2.2 | 通过 | 30m/24h/7d/3s/15m/60s/5s、表名、吊销原因均命名常量（`:27-54`），业务判断无魔法数 |
+  | 代码规范 §9.2.1 | 通过 | 服务构造后只读，并发测试通道同步；`-race -count=10` 250 顶层/1100 PASS，0 FAIL/SKIP |
+  | 代码规范 §9.3 | 通过 | ledger SQL 全 `?` 参数绑定（`:1357-1525`）；仅存摘要（`:229-233`）；输入校验（`:213-244`），无硬编码密钥 |
+  | 测试规范 §4.2.1 | 通过 | Login 并发（`session_test.go:1244-1298`）与 Refresh 同/不同尝试并发（`:2128-2293`）用 goroutine+屏障，无 Sleep 猜时序 |
+  | 测试规范 §4.2.2 | 通过 | 并发断言 1 成功/1 拒绝、仅 1 次轮换和 seal、无非法吊销/告警（`:2169-2200,2248-2291`）；拒绝无副作用断言保留 |
+  | 测试规范 §4.2.3 | 通过 | 真实 withTenantTx/withTenantReadSnapshot 经 fake 执行；SQLite GORM 往返 `:3246`；未声称替身证明 MySQL 行锁/约束 |
+  | 测试规范 §4.2.5 | 通过 | 独立复跑 `-race -count=10`：25 顶层×10=250 PASS，含子测试 1100 PASS，0 FAIL/SKIP |
+  | 测试规范 §4.3 | 通过 | `Benchmark_Refresh`（`:3349`）按 b.N/预热/ResetTimer/ReportAllocs/GOMAXPROCS；`environment.txt` 补容器及共享环境记录 |
+  | 测试规范 §5.1 | 通过 | 新增 UNAVAILABLE 期间登录恢复不升权 `:1871-1918`、合法未知 Refresh 凭证 `:2670-2693`、并发取回/竞争 `:2128-2293`；原边界/时钟/表驱动保留 |
+  | 测试规范 §5.3 | 通过 | 具体错误码（`:936-952`）、proto.Equal、计数断言、got/want、helper t.Helper；新增用例断言状态/告警/凭证 |
+
+- **复核结论**：`review-2-4` 第 1 轮复审通过；超管暂挂期间新会话不升权、环境证据、合法未知 Refresh 凭证及 Refresh 并发覆盖均已闭环。
 
 ### Task 2.5: 复核在职与超管资格的时限和部分失败
 
