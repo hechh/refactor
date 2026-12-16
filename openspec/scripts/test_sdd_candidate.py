@@ -156,7 +156,7 @@ class SddCandidateCase(unittest.TestCase):
             capture_output=True,
         )
 
-    def snapshot(self) -> Dict[str, str]:
+    def snapshot(self, *options: str) -> Dict[str, str]:
         result = self.run_tool(
             "snapshot",
             "--change-dir",
@@ -166,11 +166,24 @@ class SddCandidateCase(unittest.TestCase):
             "--base",
             self.base,
             "--json",
+            *options,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertRegex(data["candidate"], TREE_ID_RE)
         return data
+
+    def record(self, manifest: str) -> subprocess.CompletedProcess[str]:
+        return self.run_tool(
+            "record",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--manifest",
+            manifest,
+            "--json",
+        )
 
     def candidate_content(self, tree: str, relative: str) -> str:
         shown = self.git("show", f"{tree}:{relative}", check=False)
@@ -236,6 +249,49 @@ class SddCandidateCase(unittest.TestCase):
             self.candidate_content(third["candidate"].split(":", 1)[1], "src/new file.txt"),
             "changed-between-reviews\n",
         )
+
+    def test_snapshot_id_only_matches_full_snapshot_without_writing_review_materials(self) -> None:
+        identify = (
+            "snapshot",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--base",
+            self.base,
+            "--id-only",
+        )
+        status_before = self.git("status", "--porcelain=v1").stdout
+        dirty = self.run_tool(*identify)
+        self.assertNotEqual(dirty.returncode, 0)
+        self.assertIn("候选范围外", dirty.stderr)
+        for path in ("other/unrelated.txt", "other/keep.txt", "other/outside.txt"):
+            self.assertIn(path, dirty.stderr)
+        self.assertEqual(self.git("status", "--porcelain=v1").stdout, status_before)
+        self.assertFalse((self.repo / ".superpowers" / "sdd").exists())
+
+        self.write("other/unrelated.txt", "unrelated-base\n")
+        self.git("add", "--", "other/unrelated.txt")
+        self.write("other/keep.txt", "keep-base\n")
+        (self.repo / "other" / "outside.txt").unlink()
+        self.write("openspec/changes/demo/notes.md", "允许的变更制品\n")
+        status_before = self.git("status", "--porcelain=v1").stdout
+
+        preview = self.snapshot("--id-only")
+        self.assertEqual(self.git("status", "--porcelain=v1").stdout, status_before)
+        self.assertFalse((self.repo / ".superpowers" / "sdd").exists())
+
+        plain = self.run_tool(*identify)
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertEqual(plain.stdout.strip(), preview["candidate"])
+        self.assertEqual(self.git("status", "--porcelain=v1").stdout, status_before)
+        self.assertFalse((self.repo / ".superpowers" / "sdd").exists())
+
+        full_snapshot = self.snapshot()
+        self.assertEqual(preview["candidate"], full_snapshot["candidate"])
+        self.assertTrue(Path(full_snapshot["manifest"]).is_file())
+        self.assertTrue(Path(full_snapshot["review"]).is_file())
+        self.assertTrue(Path(full_snapshot["snapshot"]).is_dir())
 
     def test_snapshot_requires_declared_files_to_exist(self) -> None:
         (self.repo / "src" / "new file.txt").unlink()
@@ -406,6 +462,7 @@ class SddCandidateCase(unittest.TestCase):
         self.assertIn("目标阶段：`治理`", dispatch)
         result_data = json.loads(Path(data["result"]).read_text(encoding="utf-8"))
         self.assertEqual(result_data["task"], "1.1")
+        self.assertEqual(result_data["candidate"], "")
         self.assertEqual(
             result_data["commands"][0]["command"],
             'python -m unittest discover -s tests -p "test_*.py"',
@@ -454,6 +511,56 @@ class SddCandidateCase(unittest.TestCase):
         self.assertIn("不得改写候选 ID、实现者、命令结果或证据位置", dispatch)
         self.assertNotIn("{{", dispatch)
 
+    def test_dispatch_reviewer_rejects_manifest_for_candidate_already_replaced(self) -> None:
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            handoff_task_document(["- Modify: `src/a.txt`"]),
+        )
+        old_snapshot = self.snapshot()
+        self.write("src/a.txt", "a-repaired\n")
+        snapshot = self.snapshot()
+        self.assertNotEqual(snapshot["candidate"], old_snapshot["candidate"])
+        self.write(
+            ".superpowers/sdd/demo/task-1.1/implementer-result.json",
+            json.dumps(
+                {
+                    "task": "1.1",
+                    "candidate": snapshot["candidate"],
+                    "implementer": "implementer-agent",
+                    "commands": [{"command": "check-a", "exit_code": 0, "evidence": ["a.py:1"]}],
+                }
+            ),
+        )
+        recorded = self.record(snapshot["manifest"])
+        self.assertEqual(recorded.returncode, 0, recorded.stderr)
+        tasks_path = self.repo / "openspec/changes/demo/tasks.md"
+        before = tasks_path.read_bytes()
+        dispatch_args = (
+            "dispatch",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--role",
+            "reviewer",
+            "--json",
+            "--manifest",
+        )
+
+        rejected = self.run_tool(*dispatch_args, old_snapshot["manifest"])
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn(old_snapshot["candidate"], rejected.stderr)
+        self.assertIn(snapshot["candidate"], rejected.stderr)
+        self.assertFalse(Path(old_snapshot["manifest"]).with_name("dispatch-reviewer.md").exists())
+        self.assertEqual(tasks_path.read_bytes(), before)
+
+        accepted = self.run_tool(*dispatch_args, snapshot["manifest"])
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        dispatch_path = Path(json.loads(accepted.stdout)["dispatch"])
+        dispatch = dispatch_path.read_text(encoding="utf-8")
+        self.assertIn(snapshot["candidate"], dispatch)
+        self.assertNotIn(old_snapshot["candidate"], dispatch)
+
     def test_record_fills_candidate_results_and_evidence_but_keeps_review_judgment(self) -> None:
         self.write(
             "openspec/changes/demo/tasks.md",
@@ -462,6 +569,7 @@ class SddCandidateCase(unittest.TestCase):
         snapshot = self.snapshot()
         report = {
             "task": "1.1",
+            "candidate": snapshot["candidate"],
             "implementer": "implementer-agent",
             "commands": [
                 {
@@ -476,16 +584,7 @@ class SddCandidateCase(unittest.TestCase):
         result_file.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
         before = (self.repo / "openspec/changes/demo/tasks.md").read_text(encoding="utf-8")
 
-        result = self.run_tool(
-            "record",
-            "--change-dir",
-            "openspec/changes/demo",
-            "--task",
-            "1.1",
-            "--manifest",
-            snapshot["manifest"],
-            "--json",
-        )
+        result = self.record(snapshot["manifest"])
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertEqual(data["candidate"], snapshot["candidate"])
@@ -501,21 +600,91 @@ class SddCandidateCase(unittest.TestCase):
         self.assertNotIn("exit_code", tasks_after)
         self.assertNotEqual(before, tasks_after)
 
-        second = self.run_tool(
-            "record",
-            "--change-dir",
-            "openspec/changes/demo",
-            "--task",
-            "1.1",
-            "--manifest",
-            snapshot["manifest"],
-            "--json",
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            tasks_after.replace("`<非实现者标识>`", "`reviewer-agent`")
+            .replace("| 待复核 | 待复核 |", "| 通过 | `src/a.txt:1` |")
+            .replace("- [ ] **Step 3", "- [x] **Step 3"),
         )
+        tasks_path = self.repo / "openspec/changes/demo/tasks.md"
+        reviewed = tasks_path.read_bytes()
+        second = self.record(snapshot["manifest"])
         self.assertEqual(second.returncode, 0, second.stderr)
-        self.assertEqual(
-            tasks_after,
-            (self.repo / "openspec/changes/demo/tasks.md").read_text(encoding="utf-8"),
+        self.assertEqual(tasks_path.read_bytes(), reviewed)
+
+    def test_record_rejects_missing_or_stale_result_candidate_without_modifying_tasks(self) -> None:
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            handoff_task_document(["- Modify: `src/a.txt`"]),
         )
+        old_snapshot = self.snapshot()
+        self.write("src/a.txt", "a-repaired\n")
+        snapshot = self.snapshot()
+        self.assertNotEqual(snapshot["candidate"], old_snapshot["candidate"])
+        tasks_path = self.repo / "openspec/changes/demo/tasks.md"
+        before = tasks_path.read_bytes()
+        report = {
+            "task": "1.1",
+            "implementer": "implementer-agent",
+            "commands": [{"command": "check-a", "exit_code": 0, "evidence": ["a.py:1"]}],
+        }
+        report_path = ".superpowers/sdd/demo/task-1.1/implementer-result.json"
+        for candidate_fields in ({}, {"candidate": ""}, {"candidate": old_snapshot["candidate"]}):
+            with self.subTest(candidate_fields=candidate_fields):
+                self.write(report_path, json.dumps({**report, **candidate_fields}))
+                result = self.record(snapshot["manifest"])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("candidate", result.stderr)
+                self.assertEqual(tasks_path.read_bytes(), before)
+
+    def test_record_requires_withdrawing_old_review_when_candidate_changes(self) -> None:
+        task_path = "openspec/changes/demo/tasks.md"
+        task_document = handoff_task_document(["- Modify: `src/a.txt`"])
+        self.write(task_path, task_document)
+        old_snapshot = self.snapshot()
+        self.write("src/a.txt", "a-repaired\n")
+        snapshot = self.snapshot()
+        self.assertNotEqual(snapshot["candidate"], old_snapshot["candidate"])
+        self.write(
+            ".superpowers/sdd/demo/task-1.1/implementer-result.json",
+            json.dumps(
+                {
+                    "task": "1.1",
+                    "candidate": snapshot["candidate"],
+                    "implementer": "implementer-agent",
+                    "commands": [{"command": "check-a", "exit_code": 0, "evidence": ["a.py:1"]}],
+                }
+            ),
+        )
+        pending = task_document.replace("tree:<完整sha>", old_snapshot["candidate"]).replace(
+            "- [ ] **Step 2", "- [x] **Step 2"
+        )
+        tasks_path = self.repo / task_path
+        for old, new in (
+            ("`<非实现者标识>`", "`reviewer-agent`"),
+            ("| 待复核 | 待复核 |", "| 未验证 | 待复核 |"),
+            ("| 待复核 | 待复核 |", "| 待复核 | `src/a.txt:1` |"),
+            ("- [ ] **Step 3", "- [x] **Step 3"),
+            ("- [ ] **Step 4", "- [x] **Step 4"),
+        ):
+            with self.subTest(old_review=new):
+                self.write(task_path, pending.replace(old, new))
+                before = tasks_path.read_bytes()
+                result = self.record(snapshot["manifest"])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("撤回", result.stderr)
+                self.assertEqual(tasks_path.read_bytes(), before)
+
+        self.write(task_path, pending)
+        result = self.record(snapshot["manifest"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        recorded = tasks_path.read_text(encoding="utf-8")
+        self.assertIn(f"- 复核候选：`{snapshot['candidate']}`", recorded)
+        self.assertIn("- [x] **Step 2", recorded)
+        self.assertIn("- [ ] **Step 3", recorded)
+        self.assertIn("- [ ] **Step 4", recorded)
+        self.assertIn("- 复核者：`<非实现者标识>`", recorded)
+        self.assertIn("| 项目规范 §4.2 | 待复核 | 待复核 |", recorded)
 
     def test_record_rejects_incomplete_result_without_modifying_tasks(self) -> None:
         self.write(
@@ -533,7 +702,7 @@ class SddCandidateCase(unittest.TestCase):
             {"task": "1.1", "implementer": "i", "commands": [{"command": "x", "exit_code": 0, "evidence": []}]},
             {"task": "1.1", "implementer": "i", "commands": []},
         ):
-            report_file.write_text(json.dumps(bad), encoding="utf-8")
+            report_file.write_text(json.dumps({**bad, "candidate": snapshot["candidate"]}), encoding="utf-8")
             result = self.run_tool(
                 "record",
                 "--change-dir",
@@ -559,6 +728,7 @@ class SddCandidateCase(unittest.TestCase):
             json.dumps(
                 {
                     "task": "1.1",
+                    "candidate": snapshot["candidate"],
                     "implementer": "<实现者标识>",
                     "commands": [{"command": "x", "exit_code": 0, "evidence": ["a"]}],
                 }
@@ -619,7 +789,12 @@ class SddCandidateCase(unittest.TestCase):
             handoff_task_document(["- Modify: `src/a.txt`"]),
         )
         tasks_path = self.repo / "openspec/changes/demo/tasks.md"
-        tasks_text = tasks_path.read_text(encoding="utf-8")
+        tasks_text = tasks_path.read_text(encoding="utf-8").replace(
+            "- **规范证据**：",
+            "- 证据备注：保留本行\n"
+            "- **行为证据**：命令 `obsolete-check`；退出码 0；证据位置 `obsolete.log`。\n"
+            "- **规范证据**：",
+        )
         tasks_path.write_bytes(
             b"\xef\xbb\xbf" + tasks_text.replace("\n", "\r\n").encode("utf-8")
         )
@@ -630,6 +805,7 @@ class SddCandidateCase(unittest.TestCase):
             json.dumps(
                 {
                     "task": "1.1",
+                    "candidate": snapshot["candidate"],
                     "implementer": "implementer-agent",
                     "commands": [
                         {"command": "check-a", "exit_code": 0, "evidence": ["a.py:1"]},
@@ -655,6 +831,8 @@ class SddCandidateCase(unittest.TestCase):
         self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
         tasks_after = raw.decode("utf-8-sig")
         self.assertEqual(tasks_after.count("**行为证据**"), 2)
+        self.assertNotIn("obsolete-check", tasks_after)
+        self.assertIn("- 证据备注：保留本行", tasks_after)
         self.assertIn("退出码 2；证据位置 `b.py:2`、`out.txt:3`", tasks_after)
         self.assertIn(f"- 复核候选：`{snapshot['candidate']}`", tasks_after)
         self.assertIn("| 项目规范 §4.2 | 待复核 | 待复核 |", tasks_after)

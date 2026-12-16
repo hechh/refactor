@@ -354,6 +354,7 @@ def write_result_template(path: Path, task_id: str, commands: Sequence[str]) -> 
         return False
     payload = {
         "task": task_id,
+        "candidate": "",
         "implementer": "",
         "commands": [
             {"command": command, "exit_code": None, "evidence": []}
@@ -451,6 +452,20 @@ def make_review_bundle(
     return "\n".join(lines)
 
 
+def check_test_worktree(repo: Path, env: Dict[str, str], change_path: str) -> None:
+    modified = nul_paths(run_git(repo, ["diff", "--name-only", "-z"], env=env).stdout)
+    untracked = nul_paths(
+        run_git(repo, ["ls-files", "-z", "--others", "--exclude-standard"], env=env).stdout
+    )
+    bookkeeping = (change_path + "/", ".superpowers/sdd/")
+    outside = sorted({path for path in modified + untracked if not path.startswith(bookkeeping)})
+    if outside:
+        raise CandidateError(
+            "受测工作树包含候选范围外的改动: " + ", ".join(outside)
+            + "。请在与候选基线和任务文件一致的工作树运行定向验证。"
+        )
+
+
 def snapshot_command(args: argparse.Namespace) -> Dict[str, str]:
     repo = discover_repo()
     change_dir, change_rel = resolve_change_dir(repo, args.change_dir)
@@ -468,6 +483,8 @@ def snapshot_command(args: argparse.Namespace) -> Dict[str, str]:
         run_git(repo, ["read-tree", base], env=env)
         run_git(repo, ["add", "-A", "-f", "--", *paths], env=env)
         tree = git_text(repo, ["write-tree"], env=env)
+        if args.id_only:
+            check_test_worktree(repo, env, change_rel)
 
     changed_paths = nul_paths(
         run_git(repo, ["diff", "--name-only", "-z", "--no-renames", base, tree, "--", *paths]).stdout
@@ -478,8 +495,11 @@ def snapshot_command(args: argparse.Namespace) -> Dict[str, str]:
     if unexpected:
         raise CandidateError("候选包含任务 Files 外路径: " + ", ".join(unexpected))
 
-    entries = tree_entries(repo, tree, paths)
     candidate = f"tree:{tree}"
+    if args.id_only:
+        return {"candidate": candidate, "base": base}
+
+    entries = tree_entries(repo, tree, paths)
     default_out = (
         ensure_sdd_scratch_root(repo)
         / change_dir.name
@@ -587,9 +607,20 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
         result_path = task_dir / "implementer-result.json"
         report_path = task_dir / "implementer-report.md"
         default_out = task_dir / "dispatch-implementer.md"
+        identify = (
+            'python -X utf8 openspec/scripts/sdd_candidate.py snapshot '
+            f'--change-dir "{change_dir}" --task {args.task} --id-only'
+        )
         values.update(
             {
-                "RUN_AND_EXPECTED": extract_run_expectations(task_block),
+                "RUN_AND_EXPECTED": (
+                    f"{extract_run_expectations(task_block)}\n\n"
+                    f"在定向验证前后，用同一任务基线运行 {markdown_code(identify)} 计算受测候选 ID。"
+                    "如使用显式基线，两次都追加同一个 `--base`。如发现候选范围外改动，在隔离的工作树验证。"
+                    "使用已生成的 `implementer-result.json` 骨架，保留其中的 `candidate` 字段；"
+                    "两次 ID 一致时填入实际受测的 ID。若代码或测试输入变化，重新验证受影响项。"
+                    "不要把主执行者事后生成的 ID 填进旧结果。"
+                ),
                 "REPORT_PATH": str(report_path),
                 "RESULT_PATH": str(result_path),
             }
@@ -614,6 +645,11 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
                 f"manifest 的变更目录 {manifest.get('change_path')!r} 与 --change-dir 不一致。"
             )
         candidate = validate_manifest_candidate(repo, manifest)
+        recorded = recorded_task_candidate(task_block, args.task)
+        if TREE_CANDIDATE_RE.fullmatch(recorded) and recorded != candidate:
+            raise CandidateError(
+                f"Task {args.task} 当前记录的候选是 {recorded}，不能派发 {candidate} 的审查。"
+            )
         candidate_dir = manifest_path.parent
         review_path = candidate_dir / "review.md"
         snapshot_dir = candidate_dir / "files"
@@ -625,7 +661,11 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
         default_out = candidate_dir / "dispatch-reviewer.md"
         values.update(
             {
-                "RUN_AND_EXPECTED": extract_run_expectations(task_block),
+                "RUN_AND_EXPECTED": (
+                    f"{extract_run_expectations(task_block)}\n\n"
+                    f"在复核回报中注明实际复核的候选 {markdown_code(candidate)}。"
+                    "主执行者在回填复核结论前核对该 ID 与当前任务记录一致。"
+                ),
                 "CANDIDATE": candidate,
                 "MANIFEST_PATH": str(manifest_path),
                 "REVIEW_PATH": str(review_path),
@@ -668,6 +708,42 @@ def _record_text(value: object, label: str, *, allow_angle: bool = True) -> str:
     return text
 
 
+def record_field_pattern(label: str) -> re.Pattern[str]:
+    return re.compile(r"^([ \t]*-[ \t]*" + re.escape(label) + r"[：:])([^\n]*)$", re.MULTILINE)
+
+
+def recorded_task_candidate(task_block: str, task_id: str) -> str:
+    fields = list(record_field_pattern("复核候选").finditer(strip_comments(task_block)))
+    if len(fields) != 1:
+        raise CandidateError(f"Task {task_id} 的规范证据缺少唯一的复核候选字段。")
+    return fields[0].group(2).strip().strip("`").strip()
+
+
+def has_review_value(value: str) -> bool:
+    value = value.strip().strip("`").strip()
+    return value not in {"", "-", "—", "待复核", "无"} and re.fullmatch(r"<[^<>]+>", value) is None
+
+
+def has_review_evidence(task_block: str) -> bool:
+    block = strip_comments(task_block)
+    if re.search(r"^[ \t]*-[ \t]+\[[xX]\][ \t]+\*\*Step [34][：:]", block, re.MULTILINE):
+        return True
+
+    _, _, section = block.partition("**规范证据**")
+    if any(has_review_value(match.group(2)) for match in record_field_pattern("复核者").finditer(section)):
+        return True
+
+    for line in section.splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|", 2)]
+        if len(cells) < 3 or cells[0] in {"条款", "规则条款"} or re.fullmatch(r":?-{2,}:?", cells[0]):
+            continue
+        if any(has_review_value(cell) for cell in cells[1:]):
+            return True
+    return False
+
+
 def record_command(args: argparse.Namespace) -> Dict[str, object]:
     repo = discover_repo()
     change_dir, change_rel = resolve_change_dir(repo, args.change_dir)
@@ -683,6 +759,21 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
         )
     candidate = validate_manifest_candidate(repo, manifest)
 
+    tasks_path = change_dir / "tasks.md"
+    raw = tasks_path.read_bytes()
+    has_bom = raw.startswith(b"\xef\xbb\xbf")
+    decoded = raw.decode("utf-8-sig")
+    newline = "\r\n" if "\r\n" in decoded else "\n"
+    text = decoded.replace("\r\n", "\n")
+    match = find_task_block(text, args.task)
+    original_block = match.group(0)
+    previous_candidate = recorded_task_candidate(original_block, args.task)
+    if previous_candidate != candidate and has_review_evidence(original_block):
+        raise CandidateError(
+            f"Task {args.task} 的复核候选变化，旧复核证据仍在。"
+            "请先撤回复核者、逐条复核结论与证据以及复核/提交勾选，再为新候选记录结果并重新送审。"
+        )
+
     result_path = (
         Path(args.result).resolve()
         if args.result
@@ -697,6 +788,11 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
     if str(report_data.get("task")) != args.task:
         raise CandidateError(
             f"实现结果记录属于 Task {report_data.get('task')}，不是 Task {args.task}。"
+        )
+    if report_data.get("candidate") != candidate:
+        raise CandidateError(
+            f"实现结果记录的 candidate 缺失或与候选 {candidate} 不一致。"
+            "请核对受测候选并更新定向验证证据。"
         )
     implementer = _record_text(report_data.get("implementer"), "implementer", allow_angle=False)
     if "`" in implementer or "|" in implementer:
@@ -727,14 +823,6 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
             f"证据位置 {rendered_locations}。"
         )
 
-    tasks_path = change_dir / "tasks.md"
-    raw = tasks_path.read_bytes()
-    has_bom = raw.startswith(b"\xef\xbb\xbf")
-    decoded = raw.decode("utf-8-sig")
-    newline = "\r\n" if "\r\n" in decoded else "\n"
-    text = decoded.replace("\r\n", "\n")
-    match = find_task_block(text, args.task)
-    original_block = match.group(0)
     trailing = original_block[len(original_block.rstrip("\n")) :]
     core = original_block[: len(original_block) - len(trailing)]
     lines = core.split("\n")
@@ -743,22 +831,16 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
     if not positions:
         raise CandidateError(f"Task {args.task} 缺少 **行为证据** 字段。")
     start = positions[0]
-    end = start
-    while end < len(lines) and behavior_pattern.match(lines[end]):
-        end += 1
     prefix = behavior_pattern.match(lines[start]).group(1)
-    lines[start:end] = [prefix + line for line in evidence_lines]
+    for index in reversed(positions):
+        del lines[index]
+    lines[start:start] = [prefix + line for line in evidence_lines]
     new_core = "\n".join(lines)
 
     for label, value in (("实现者", f"`{implementer}`"), ("复核候选", f"`{candidate}`")):
-        field_pattern = re.compile(
-            r"^([ \t]*-[ \t]*" + re.escape(label) + r"[：:])[^\n]*$",
-            re.MULTILINE,
-        )
-        new_core, count = field_pattern.subn(
+        new_core, count = record_field_pattern(label).subn(
             lambda field_match, replacement=value: field_match.group(1) + replacement,
             new_core,
-            count=1,
         )
         if count != 1:
             raise CandidateError(f"Task {args.task} 的规范证据缺少唯一的 {label} 字段。")
@@ -767,7 +849,9 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
     encoded = new_text.replace("\n", newline)
     if has_bom:
         encoded = "\ufeff" + encoded
-    tasks_path.write_bytes(encoded.encode("utf-8"))
+    updated = encoded.encode("utf-8")
+    if updated != raw:
+        tasks_path.write_bytes(updated)
     return {
         "task": args.task,
         "tasks_path": str(tasks_path),
@@ -870,7 +954,9 @@ def build_parser() -> argparse.ArgumentParser:
     snapshot.add_argument("--change-dir", required=True, help="OpenSpec change directory containing tasks.md")
     snapshot.add_argument("--task", required=True, help="Task id from '### Task <id>:'")
     snapshot.add_argument("--base", default="HEAD", help="Git revision before implementation (default: HEAD)")
-    snapshot.add_argument("--out", help="Output directory (default: .superpowers/sdd/<change>/task-<id>/candidate-<sha>)")
+    snapshot_output = snapshot.add_mutually_exclusive_group()
+    snapshot_output.add_argument("--out", help="Output directory (default: .superpowers/sdd/<change>/task-<id>/candidate-<sha>)")
+    snapshot_output.add_argument("--id-only", action="store_true", help="Compute the candidate ID without writing review files.")
     snapshot.add_argument("--json", action="store_true", help="Print machine-readable result")
     snapshot.set_defaults(func=snapshot_command)
 
@@ -914,11 +1000,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
     elif args.command == "snapshot":
-        print(f"候选：{result['candidate']}")
-        print(f"基线：{result['base']}")
-        print(f"审查包：{result['review']}")
-        print(f"候选文件快照：{result['snapshot']}")
-        print(f"manifest：{result['manifest']}")
+        print(result["candidate"] if args.id_only else f"候选：{result['candidate']}")
+        if not args.id_only:
+            print(f"基线：{result['base']}")
+            print(f"审查包：{result['review']}")
+            print(f"候选文件快照：{result['snapshot']}")
+            print(f"manifest：{result['manifest']}")
     elif args.command == "dispatch":
         print(f"派发材料：{result['dispatch']}")
         if "result" in result:

@@ -205,7 +205,9 @@ python -X utf8 openspec/scripts/sdd_candidate.py dispatch `
   --manifest .superpowers/sdd/<change-name>/task-<TaskID>/candidate-<short>/manifest.json
 ```
 
-`dispatch` 只从 `tasks.md` 提取完整 Task 块并填充提示模板，写入 `.superpowers/sdd/<change-name>/task-<TaskID>/dispatch-implementer.md` 或候选目录的 `dispatch-reviewer.md`。实现者把实际命令、退出码和证据位置填入同目录的 `implementer-result.json`；`record` 只回填 `复核候选`、`实现者` 和 `行为证据`，不修改 `复核者`、各绑定条款的复核结论与证据或勾选状态。复核者仍逐条独立填写判断。
+`dispatch` 从 `tasks.md` 提取完整 Task 块并填充提示模板，生成实现者和审查者的派发文件。定向验证前后，按派发说明用同一任务基线运行 `snapshot --id-only`。该命令检查受测工作树中的已跟踪文件与非忽略新增文件是否与候选一致，允许本变更记录和执行草稿发生变化。若出现候选范围外的代码或测试输入改动，先隔离再验证。两次 ID 一致时，将它和实际命令、退出码及证据位置填入生成的 `implementer-result.json` 骨架中的相应字段。
+
+`record` 核对实现结果中的 `candidate` 与审查快照一致后，回填复核候选、实现者和行为证据。候选变化后，若仍留有复核者、逐条复核证据或复核/提交勾选，脚本会拒绝回填。由主执行者先撤回失效证据，再为新候选记录结果并送审。历史实现结果缺少 `candidate` 时，重新取得与当前候选匹配的验证结果。
 
 任务内 Step 2 执行受影响测试或定向检查；Step 3 先核对 Step 2 的结果，仅后续改动影响时才重跑，并完成当前变更结构/落位检查及改动文件或包的适用规则，不逐任务运行 `run-gates.sh`、`run-workflow-gates.sh`、全量 `go vet ./...` 或全量测试。全部任务收敛后进入 `VERIFICATION`，才运行一次本地全量门禁总入口 `bash openspec/scripts/run-gates.sh`（它已包含工作流自检，不要再前置 `run-workflow-gates.sh`）；CI 按分项执行全量检查。
 
