@@ -1555,6 +1555,8 @@
 
 **Files:**
 - Create: `internal/bootstrap/bootstrap.go`、`cmd/admin/main.go`、`Makefile`
+- Modify: `internal/module/admin/store.go`、`internal/module/admin/session.go`、`internal/module/admin/security.go`、`internal/module/admin/module.go`、`internal/config/config.go`、`configs/local/config.example.yaml`（仅必要的最小生产构造/配置字段）
+- Modify: `internal/config/config_test.go`（对应配置测试）
 - Test: `internal/bootstrap/bootstrap_test.go`
 - 路径来源：`design.md` §3.3 放置决议第 169、170、171、172 行。
 
@@ -1585,15 +1587,19 @@
 
 **依赖与前置条件：** 所装配的构造器已提交，且 3.7 的 `framework/middleware/bff_v1.go` 适配器已可用。Q-10 确认实际运行配置；Q-11 已按 design §2.4 冻结结构边界，但仍不得虚构可用的生产恢复证据，证据不全时保持关闭并告警。EV-02/EV-03 需另行授权、真实设施和相应观测。Windows 缺 make 时，编译使用本任务 Go 命令并将 make 目标执行记未验证；预备好真实 Git Bash 与 GNU Make 后补其定向检查。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+**边界调整记录：** 实施中发现生产 opener、刷新结果保护器/告警 sink、Redis Nonce/限流与复核运行参数无可注入实现；经审查允许本任务在既有 admin 构造文件追加最小导出构造器、在 bootstrap 中实现传输/部署适配器，并仅在 Q-10 必需时扩展 config。不得复制 admin 私有持久化模型或绕过业务构造器，Q-10 缺失值必须由显式配置注入，不给未确认生产默认值。
+
+**补充边界：** 允许 Module 暴露最小安全门/恢复组件访问器供组合根调用，并在 config 增加独立的飞书回调监听地址及 BFF active/previous key_id、review runtime 等必要的显式运行参数（严格校验，无静默默认）；两份监听器分别只挂 BFF 与飞书路由，共享服务生命周期但入口隔离。
+
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.6 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 显式装配已有 MySQL、Redis 单写端客户端、飞书客户端和安全证据提供方式；启动/释放与使用不交错，连接自动恢复不是安全恢复，关键写不隐式重试。直接构造的配置先校验；环境或证据不能确认时不放行业务。
   - 组装两个独立路由集和 HTTPS 传输，仅符合证书运维条件才开启 mTLS 要求并校验身份。入口只加载、装配和运行；不通过公网回调暴露业务。装配期失败用框架 UNKNOWN 做内部诊断。
   - 加可覆盖构建参数的 build/test 目标；定向检查 build 输出及 test 配方不带真实服务依赖，本任务不执行全仓测试。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -count=1 -run '^Test_(Build|StartupRollback|RouteIsolation|SecurityWiring)_' ./internal/bootstrap`
   Expected: 直接配置校验、依赖顺序、故障回滚、独立路由集、证据不全拒绝与条件 mTLS 均可进程内观察。
   Run: `go build -mod=readonly -o output/admin.exe ./cmd/admin`
@@ -1603,12 +1609,12 @@
   Run: `make -n test`
   Expected: 装有 Make 时静态核对 test 为统一入口，不执行全量测试；工具缺失不是该检查通过。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/bootstrap/bootstrap.go internal/bootstrap/bootstrap_test.go cmd/admin/main.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.6` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.6` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -1617,31 +1623,44 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -count=1 -run '^Test_(Build|StartupRollback|RouteIsolation|SecurityWiring)_' ./internal/bootstrap`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/bootstrap-test-output.txt：退出码 0；6 个顶层测试、31 个子测试、37 个 PASS、0 FAIL、0 SKIP`、`internal/bootstrap/bootstrap_test.go：Test_Build_ValidatesConfiguration（含仓库样例装配、缺失 Q-10/密钥/入口配置拒绝）、Test_Build_ExplicitComponentOrder、Test_Build_ProductionAdapters（protector/限流/Redis Nonce 屏障/告警 sink）、Test_StartupRollback_Lifecycle（AC-60/61/64 回滚、逆序、幂等、有界停机）、Test_RouteIsolation_BFFAndFeishu、Test_SecurityWiring_MTLSAndEvidence（条件 mTLS、真实 TLS 握手、证据缺失/不完整关闭告警且无写事务）`。
+- **行为证据**：命令 `go build -mod=readonly -o output/admin.exe ./cmd/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/build-output.txt：退出码 0，空输出；output/admin.exe 已生成且 output/ 被 .gitignore 忽略、未跟踪`、`cmd/admin/main.go：仅 -config/ADMIN_BACKEND_CONFIG 加载配置、bootstrap.Build 与 app.Run(signal context)，不启动额外服务`。
+- **行为证据**：命令 `make build`；退出码 1；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/make-build-output.txt：'make' is not recognized...；本机 PATH 与 Git 安装均无 GNU make/gmake，目标未实测（未记为通过）；Makefile 待预备真实 Git Bash + GNU Make 补验证`。
+- **行为证据**：命令 `make -n test`；退出码 1；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/make-test-output.txt：'make' is not recognized...；make 缺失，test 配方静态核对未执行；Makefile 源码中 test 为 go test -mod=readonly ./... 统一入口`。
+- **行为证据**：命令 `go test -v -mod=readonly -count=1 ./internal/config`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/config-test-output.txt：退出码 0；7 个顶层测试全部 PASS，含旧样例 Load、直接构造校验、Q-10 运行参数结构与校验、YAML/环境变量解码、config.example.yaml 在补齐合成字段后可加载与 ValidateRuntime`。
+- **行为证据**：命令 `go test -mod=readonly -count=1 ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/admin-regression-output.txt：退出码 0；admin 模块回归全部通过，store opener 导出重命名与 Module.SecurityGate 访问器未破坏既有测试`。
+- **行为证据**：命令 `CGO_ENABLED=1 (PATH 含 D:/TDM-GCC-64/bin) go test -race -mod=readonly -count=10 -run '^Test_(Build|StartupRollback|RouteIsolation|SecurityWiring)_' ./internal/bootstrap`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/bootstrap-race-count10-output.txt：退出码 0；ok platform-admin/internal/bootstrap，10 次重复未报告 DATA RACE`。
+- **行为证据**：命令 `go vet -mod=readonly ./internal/bootstrap ./internal/config ./internal/module/admin ./cmd/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/vet-output.txt：退出码 0，空输出，4 个受影响包静态检查通过`。
+- **行为证据**：命令 `gofmt -l internal/bootstrap/bootstrap.go internal/bootstrap/bootstrap_test.go cmd/admin/main.go`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/gofmt-output.txt：退出码 0，空输出；另已对 internal/config/config.go、config_test.go、internal/module/admin/store.go、module.go 执行 gofmt 无差异`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/rulecheck-output.txt：退出码 0；rulecheck: 通过`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/workflow-check-output.txt：退出码 0；Workflow structure check: OK（Implementation anchors not checked）`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir openspec/changes/gin-admin-backend --task 3.6 --base 233606104764d204dfab228b0fe2e0bab346fd42 --id-only（执行前后各一次）`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.6/snapshot-before.txt 与 snapshot-after.txt：退出码 0，两次均为 tree:ebefd46083ae7854ae4285b5eed0afece9b1ec1e，与 implementer-result.json candidate 一致`、`.superpowers/sdd/gin-admin-backend/task-3.6/head.txt：HEAD=233606104764d204dfab228b0fe2e0bab346fd42，与固定 base 一致；git-status-output.txt 仅列本任务路径与 lead 维护的 tasks.md`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-3-6`
+  - 复核者：`review-3-6`
+  - 复核候选：`tree:ebefd46083ae7854ae4285b5eed0afece9b1ec1e`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.1 | 待复核 | - |
-  | 项目规范 §1.3 | 待复核 | - |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §1.5 | 待复核 | - |
-  | 项目规范 §3.8.1 | 待复核 | - |
-  | 项目规范 §3.8.8 | 待复核 | - |
-  | 项目规范 §3.9 | 待复核 | - |
-  | 项目规范 §4.1 | 待复核 | - |
-  | 项目规范 §4.3 | 待复核 | - |
-  | 代码规范 §6.3.3 | 待复核 | - |
-  | 代码规范 §8.1.5 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 代码规范 §10.1.4 | 待复核 | - |
-  | 测试规范 §4.1 | 待复核 | - |
-  | 测试规范 §4.2.4 | 待复核 | - |
-  | 测试规范 §5.2 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.1 | 通过（make 执行未验证） | `bootstrap.go:100-113` Validate+ValidateRuntime；`config.go:171-236,240-293,787-850`；`Makefile:1-24` build/test 可覆盖且输出 output；go build/test/vet/gofmt 均退出 0；GNU make 不在本机，make 目标未实测 |
+  | 项目规范 §1.3 | 通过 | `bootstrap.go:160-186` 注册顺序 MySQL→Redis→admin→security.recovery→BFF→飞书；`:190-220` 委托 lifecycle.Manager；`bootstrap_test.go:886-1005` 覆盖正序、失败回滚、逆序、重复/超时停机 |
+  | 项目规范 §1.4 | 通过 | `bootstrap.go:345-479` 经注入接口装配 protector/告警/限流/Nonce/事务 opener；opener 在 admin（`store.go:828-861`），生产适配器在组合根，测试替身仅 _test；框架不触 admin 私有模型 |
+  | 项目规范 §1.5 | 通过 | 无生成物改动；`output/` 被忽略且未跟踪；未提交密钥/临时文件，docs 不引用本次命令 |
+  | 项目规范 §3.8.1 | 通过 | 仅新增 `cmd/admin/main.go`，只加载 -config/ADMIN_BACKEND_CONFIG、Build、Run signal ctx，无路由/业务/SQL/DTO |
+  | 项目规范 §3.8.8 | 通过 | `bootstrap.go:104-113` 装配前校验；`:276-319,423-479` 只装配部署适配器；`:284-288` admin 私有配置交 admin.ParseOptions；config 不导入业务模块；BFF/飞书由 admin 各自注册 |
+  | 项目规范 §3.9 | 通过（make 执行未验证） | `Makefile` build/test 与可覆盖选项，产物 output/；example 配置全合成/env 引用并声明非生产；无迁移/生成物改动 |
+  | 项目规范 §4.1 | 通过 | `go list` 核实 bootstrap 仅引入 admin/config/framework(lifecycle,handler,middleware,packet,transport)/pkg/pb；cmd 仅 bootstrap/config/packet/uerror/gin；无越界直接导入 |
+  | 项目规范 §4.3 | 通过 | cmd 无业务/路由；framework/pkg 无反向依赖；无手改 pb、同义错误码、跨模块私有表、硬编码密钥或构建产物 |
+  | 代码规范 §6.3.3 | 通过 | 新装配/启动错误统一 `packet.ErrorCode_UNKNOWN`（`bootstrap.go:105,268,286,504` 等），uerror+`%w`，无数字错误码/同义常量，模块业务码透传 |
+  | 代码规范 §8.1.5 | 通过 | Build 监听清理 defer `:138-149`、第二监听失败关闭第一 `:601-605`、`closeBuildListeners:611-623`；HTTPServer 自身负责启动失败/Stop 清理 |
+  | 代码规范 §9.3 | 通过 | 密钥仅 env:/file:（`:686-713`），错误不回显；TLS≥1.2、mTLS 校验 `:563-587`；AES-256-GCM 随机 nonce `:855-927`；Nonce 键 SHA-256 `:1103-1107`；无硬编码密钥 |
+  | 代码规范 §10.1.4 | 通过 | 修复轮已补 `systemClock`（`bootstrap.go:683`）、`bootstrapTestClock`、`bootstrapTestWrappedComponent` 的 var _ 断言；其余新增适配器/组件编译期断言保留 |
+  | 测试规范 §4.1 | 通过 | `bootstrap_test.go:404-589` 配置/缺省失败/顺序/BFF未签名拒绝；`:886-1005` 启停回滚/有界停机；`:1008-1058` 路由隔离；`:1198-1398` mTLS/证据拒绝；`:592-809` 保护器/限流/Nonce/告警（含4096键窗口边界） |
+  | 测试规范 §4.2.4 | 通过 | `bootstrap_test.go:725-750` 8路并发 Nonce 仅1成功；修复轮 `-race -count=10` bootstrap 退出0；复跑 `-race -count=1` 通过，测试时钟有 mutex |
+  | 测试规范 §5.2 | 通过 | 只替换 DBFactory/RedisFactory（miniredis）/Opener/Listeners/Clock/证书临时文件；无真实 DB/Redis/飞书访问；回环 HTTPS 仅进程内传输验证 |
+  | 测试规范 §5.3 | 通过 | 具体错误码/返回值断言，got/want，helper t.Helper；`:1265-1280,1308-1310` 断言证据不全无写事务；`:805-807` 告警日志不含 token |
+
+- **复核结论**：`review-3-6` 第 1 轮复审通过；编译期接口断言和限流器 4096 键窗口推进边界已修复；除本机无 GNU make 导致的 make 目标未验证外，其余任务检查通过。
 
 ### Task 3.7: 交付 BFF 对接样例并回放关键失败场景
 

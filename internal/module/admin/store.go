@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"platform-admin/framework/packet"
 	"platform-admin/pkg/uerror"
 	"platform-admin/protobuf/pb"
 )
@@ -449,7 +450,7 @@ func newGormAdminStore(db *gorm.DB, now func() time.Time) (*adminStore, error) {
 	if db == nil {
 		return nil, uerror.New(pb.ErrorCode_INTERNAL, "创建 admin 权威事务入口失败: 数据库句柄未配置")
 	}
-	return newAdminStore(&gormTenantTransactionOpener{db: db}, now)
+	return newAdminStore(&GormTenantTransactionOpener{db: db}, now)
 }
 
 // tenantTx 是一次权威事务回调唯一可用的句柄；closed 之后同一句柄不得再追加审计。
@@ -824,18 +825,30 @@ func rollbackTenantTx(ctx context.Context, backend ITenantTransaction, cause err
 	return errors.Join(cause, uerror.Errorf(pb.ErrorCode_INTERNAL, "回滚租户事务失败: %w", rollbackErr))
 }
 
-// gormTenantTransactionOpener 从指定的主写端 GORM 连接开启 MySQL 事务。
-type gormTenantTransactionOpener struct {
+// GormTenantTransactionOpener 从指定的主写端 GORM 连接开启租户事务。
+type GormTenantTransactionOpener struct {
 	db *gorm.DB // 主写端 GORM 句柄，必须连接到执行迁移的 MySQL 库
 }
 
-var _ ITenantTransactionOpener = (*gormTenantTransactionOpener)(nil)
+var _ ITenantTransactionOpener = (*GormTenantTransactionOpener)(nil)
+
+// NewTenantTransactionOpener 用主写端 GORM 句柄创建租户事务开启器。
+// 句柄必须来自已就绪的主写端连接池；构造不发起连接或 SQL。
+func NewTenantTransactionOpener(db *gorm.DB) (*GormTenantTransactionOpener, error) {
+	if db == nil {
+		return nil, uerror.New(packet.ErrorCode_UNKNOWN, "创建租户事务开启器失败: 数据库句柄未配置")
+	}
+	return &GormTenantTransactionOpener{db: db}, nil
+}
 
 // BeginTenantTransaction 使用可重复读隔离级别开启事务；写事务的当前读由带锁读取保证。
-func (o *gormTenantTransactionOpener) BeginTenantTransaction(
+func (o *GormTenantTransactionOpener) BeginTenantTransaction(
 	ctx context.Context,
 	readOnly bool,
 ) (ITenantTransaction, error) {
+	if o == nil || o.db == nil {
+		return nil, uerror.New(packet.ErrorCode_UNKNOWN, "开启租户事务失败: 数据库句柄未配置")
+	}
 	options := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: readOnly}
 	tx := o.db.WithContext(ctx).Begin(options)
 	if tx.Error != nil {

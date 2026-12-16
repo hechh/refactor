@@ -257,6 +257,15 @@ func (m *Module) Stop(ctx context.Context) error {
 	return nil
 }
 
+// SecurityGate 返回模块已装配的业务安全门，供组合根显式触发恢复评估与关闭。
+// 返回 nil 表示模块或安全门未正确构造，调用方不得据此放行。
+func (m *Module) SecurityGate() *SecurityGate {
+	if m == nil {
+		return nil
+	}
+	return m.security
+}
+
 // Admit 适配框架使用方安全门接口：把已占 Nonce 的写端代次回执交给业务安全门匹配 MySQL 当前代次。
 // 写端代次按十进制无符号整数注入；无法解释或安全门拒绝都返回 SECURITY_UNAVAILABLE，不签发栅栏。
 func (m *Module) Admit(ctx context.Context, receipt middleware.NonceReceipt) (any, error) {

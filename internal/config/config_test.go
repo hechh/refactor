@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,17 @@ func Test_Load_ExampleConfig(t *testing.T) {
 		if cfg.BFF.EncryptionKeyRef == "" || cfg.BFF.SignatureKeyRef == "" {
 			t.Errorf("BFF 密钥引用 got %q/%q，期望非空引用", cfg.BFF.EncryptionKeyRef, cfg.BFF.SignatureKeyRef)
 		}
+		if cfg.HTTP.CallbackListenAddr == "" || cfg.HTTP.FeishuCallbackPath == "" {
+			t.Errorf("独立回调入口 got %q/%q，期望样例显式给出合成值",
+				cfg.HTTP.CallbackListenAddr, cfg.HTTP.FeishuCallbackPath)
+		}
+		if cfg.BFF.SigningKeyID == "" || cfg.BFF.EncryptionKeyID == "" {
+			t.Errorf("BFF 密钥标识 got %q/%q，期望样例显式给出合成值",
+				cfg.BFF.SigningKeyID, cfg.BFF.EncryptionKeyID)
+		}
+		if cfg.Session.ProtectionKeyID == "" || cfg.Session.ProtectionKeyRef == "" {
+			t.Errorf("会话保护密钥 got %+v，期望样例显式给出合成引用", cfg.Session)
+		}
 		if cfg.Admin == nil {
 			t.Error("Admin 片段 got nil，期望保留原始片段供模块解析")
 		}
@@ -163,6 +175,9 @@ func Test_Load_ExampleConfig(t *testing.T) {
 		}
 		if err := cfg.Validate(); err != nil {
 			t.Errorf("加载后的配置不能再次通过 Validate: %v", err)
+		}
+		if err := cfg.ValidateRuntime(); err != nil {
+			t.Errorf("样例缺少 Q-10 显式运行参数或格式非法: %v", err)
 		}
 	})
 }
@@ -482,5 +497,290 @@ func Test_Load_Errors(t *testing.T) {
 		content := strings.Replace(validYAML, "shutdown_timeout: 15s", "shutdown_timeout: secret-duration-value", 1)
 		_, err := Load(writeYAMLFile(t, content))
 		requireConfigError(t, err, "http.shutdown_timeout", "secret-duration-value")
+	})
+}
+
+// runtimeReadyConfig 返回补齐 Q-10 显式运行参数后的直接构造配置。
+func runtimeReadyConfig() *Config {
+	cfg := validConfig()
+	cfg.HTTP.CallbackListenAddr = "127.0.0.1:18444"
+	cfg.HTTP.FeishuCallbackPath = "/feishu/events"
+	cfg.BFF.SigningKeyID = "sign-active"
+	cfg.BFF.EncryptionKeyID = "enc-active"
+	cfg.Session = SessionConfig{
+		ProtectionKeyID:  "session-key",
+		ProtectionKeyRef: "env:TEST_SESSION_KEY",
+	}
+	cfg.Runtime = RuntimeConfig{
+		InstanceID: "instance-test",
+		Review: ReviewRuntimeConfig{
+			LeaseDuration:     5*time.Minute + 3*time.Second,
+			DueAfter:          time.Minute,
+			PersistenceBudget: 5 * time.Millisecond,
+			Interval:          30 * time.Second,
+		},
+		Security: SecurityRuntimeConfig{
+			RecoveryInterval: time.Minute,
+			WriterID:         "writer-test",
+			InstanceIDs:      []string{"instance-test", "instance-b"},
+		},
+	}
+	return cfg
+}
+
+// Test_Validate_RuntimeConfiguration 验证 Q-10 显式运行参数的结构校验与无默认值约束。
+func Test_Validate_RuntimeConfiguration(t *testing.T) {
+	t.Run("[BR-20/BR-23] 完整运行参数通过 Validate 与 ValidateRuntime", func(t *testing.T) {
+		cfg := runtimeReadyConfig()
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("Validate() error = %v", err)
+		}
+		if err := cfg.ValidateRuntime(); err != nil {
+			t.Fatalf("ValidateRuntime() error = %v", err)
+		}
+	})
+
+	t.Run("[BR-23] 旧样例可加载但组合根必需运行参数没有默认值", func(t *testing.T) {
+		cfg := validConfig()
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("旧样例 Validate() error = %v; want 保持可选字段兼容", err)
+		}
+		requireConfigError(t, cfg.ValidateRuntime(), "runtime.instance_id")
+	})
+
+	t.Run("[BR-23] 仅声明部分运行参数时按完整要求拒绝", func(t *testing.T) {
+		cfg := runtimeReadyConfig()
+		cfg.Runtime.Review.LeaseDuration = 0
+		requireConfigError(t, cfg.Validate(), "runtime.review.lease_duration")
+		requireConfigError(t, cfg.ValidateRuntime(), "runtime.review.lease_duration")
+	})
+
+	cases := []struct {
+		name      string
+		mutate    func(cfg *Config)
+		wantField string
+	}{
+		{
+			name: "回调监听地址与 BFF 相同",
+			mutate: func(cfg *Config) {
+				cfg.HTTP.CallbackListenAddr = cfg.HTTP.ListenAddr
+			},
+			wantField: "http.callback_listen_addr",
+		},
+		{
+			name: "回调路径包含参数通配",
+			mutate: func(cfg *Config) {
+				cfg.HTTP.FeishuCallbackPath = "/feishu/:id"
+			},
+			wantField: "http.feishu_callback_path",
+		},
+		{
+			name: "回调路径为空",
+			mutate: func(cfg *Config) {
+				cfg.HTTP.FeishuCallbackPath = ""
+			},
+			wantField: "http.feishu_callback_path",
+		},
+		{
+			name: "Nonce 保留期低于冻结下界",
+			mutate: func(cfg *Config) {
+				cfg.BFF.NonceRetention = 3 * time.Minute
+			},
+			wantField: "bff.nonce_retention",
+		},
+		{
+			name: "上一代签名密钥缺少标识",
+			mutate: func(cfg *Config) {
+				cfg.BFF.PreviousSignatureKeyRef = "env:TEST_BFF_PREVIOUS_SIGNATURE_KEY"
+			},
+			wantField: "bff.previous_signing_key_id",
+		},
+		{
+			name: "上一代签名密钥标识缺少引用",
+			mutate: func(cfg *Config) {
+				cfg.BFF.PreviousSigningKeyID = "sign-old"
+			},
+			wantField: "bff.previous_signing_key_id",
+		},
+		{
+			name: "上一代签名密钥标识与活跃标识相同",
+			mutate: func(cfg *Config) {
+				cfg.BFF.PreviousSignatureKeyRef = "env:TEST_BFF_PREVIOUS_SIGNATURE_KEY"
+				cfg.BFF.PreviousSigningKeyID = cfg.BFF.SigningKeyID
+			},
+			wantField: "bff.previous_signing_key_id",
+		},
+		{
+			name: "上一代加密密钥标识复用活跃标识",
+			mutate: func(cfg *Config) {
+				cfg.BFF.PreviousEncryptionKeyRef = "env:TEST_BFF_PREVIOUS_ENCRYPTION_KEY"
+				cfg.BFF.PreviousEncryptionKeyID = cfg.BFF.EncryptionKeyID
+			},
+			wantField: "bff.previous_encryption_key_id",
+		},
+		{
+			name: "会话保护密钥缺少引用",
+			mutate: func(cfg *Config) {
+				cfg.Session.ProtectionKeyRef = ""
+			},
+			wantField: "session.protection_key_ref",
+		},
+		{
+			name: "会话保护密钥引用不是 env 或 file",
+			mutate: func(cfg *Config) {
+				cfg.Session.ProtectionKeyRef = "plaintext-secret"
+			},
+			wantField: "session.protection_key_ref",
+			// 该用例通过 requireConfigError 的 forbidden 参数检查秘密值不被回显。
+		},
+		{
+			name: "复核到期为零",
+			mutate: func(cfg *Config) {
+				cfg.Runtime.Review.DueAfter = 0
+			},
+			wantField: "runtime.review.due_after",
+		},
+		{
+			name: "复核落库预留为负数",
+			mutate: func(cfg *Config) {
+				cfg.Runtime.Review.PersistenceBudget = -time.Millisecond
+			},
+			wantField: "runtime.review.persistence_budget",
+		},
+		{
+			name: "安全恢复间隔为零",
+			mutate: func(cfg *Config) {
+				cfg.Runtime.Security.RecoveryInterval = 0
+			},
+			wantField: "runtime.security.recovery_interval",
+		},
+		{
+			name: "安全写端标识为空",
+			mutate: func(cfg *Config) {
+				cfg.Runtime.Security.WriterID = ""
+			},
+			wantField: "runtime.security.writer_id",
+		},
+		{
+			name: "安全实例集合为空",
+			mutate: func(cfg *Config) {
+				cfg.Runtime.Security.InstanceIDs = nil
+			},
+			wantField: "runtime.security.instance_ids",
+		},
+		{
+			name: "安全实例集合含重复标识",
+			mutate: func(cfg *Config) {
+				cfg.Runtime.Security.InstanceIDs = []string{"instance-test", "instance-test"}
+			},
+			wantField: "runtime.security.instance_ids",
+		},
+		{
+			name: "安全实例标识超过 128 字符",
+			mutate: func(cfg *Config) {
+				cfg.Runtime.Security.InstanceIDs = []string{strings.Repeat("x", 129)}
+			},
+			wantField: "runtime.security.instance_ids",
+		},
+		{
+			name: "运行参数未归一化",
+			mutate: func(cfg *Config) {
+				cfg.Runtime.InstanceID = " instance-test "
+			},
+			wantField: "runtime.instance_id",
+		},
+	}
+	for _, tc := range cases {
+		t.Run("[BR-23] "+tc.name, func(t *testing.T) {
+			cfg := runtimeReadyConfig()
+			tc.mutate(cfg)
+			err := cfg.Validate()
+			if tc.name == "回调路径为空" {
+				// 路径为空只在 ValidateRuntime 强制，Validate 保持旧样例兼容。
+				if err != nil {
+					t.Fatalf("Validate() error = %v; want 可省略回调路径", err)
+				}
+				requireConfigError(t, cfg.ValidateRuntime(), tc.wantField)
+				return
+			}
+			if tc.name == "会话保护密钥引用不是 env 或 file" {
+				requireConfigError(t, err, tc.wantField, "plaintext-secret")
+				return
+			}
+			requireConfigError(t, err, tc.wantField)
+		})
+	}
+}
+
+// Test_Load_RuntimeConfiguration 验证新增 Q-10 字段的 YAML 与逗号分隔环境变量解码。
+func Test_Load_RuntimeConfiguration(t *testing.T) {
+	content := strings.Replace(
+		validYAML,
+		`listen_addr: "127.0.0.1:18443"`,
+		`listen_addr: "127.0.0.1:18443"
+  callback_listen_addr: "127.0.0.1:18444"
+  feishu_callback_path: "/feishu/events"`,
+		1,
+	)
+	content = strings.Replace(
+		content,
+		`signature_key_ref: "env:TEST_BFF_SIGNATURE_KEY"`,
+		`signature_key_ref: "env:TEST_BFF_SIGNATURE_KEY"
+  encryption_key_id: "enc-active"
+  signing_key_id: "sign-active"`,
+		1,
+	)
+	content += `session:
+  protection_key_id: "session-key"
+  protection_key_ref: "env:TEST_SESSION_KEY"
+runtime:
+  instance_id: "instance-test"
+  review:
+    lease_duration: 5m3s
+    due_after: 1m
+    persistence_budget: 5ms
+    interval: 30s
+  security:
+    recovery_interval: 1m
+    writer_id: "writer-test"
+    instance_ids: ["instance-test", "instance-b"]
+`
+	t.Run("[BR-20/BR-23] 新字段从 YAML 解码并通过 ValidateRuntime", func(t *testing.T) {
+		cfg, err := Load(writeYAMLFile(t, content))
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.HTTP.CallbackListenAddr != "127.0.0.1:18444" || cfg.HTTP.FeishuCallbackPath != "/feishu/events" {
+			t.Fatalf("回调入口配置 got %q/%q", cfg.HTTP.CallbackListenAddr, cfg.HTTP.FeishuCallbackPath)
+		}
+		if cfg.BFF.SigningKeyID != "sign-active" || cfg.BFF.EncryptionKeyID != "enc-active" {
+			t.Fatalf("BFF 密钥标识 got %q/%q", cfg.BFF.SigningKeyID, cfg.BFF.EncryptionKeyID)
+		}
+		if cfg.Session.ProtectionKeyID != "session-key" || cfg.Session.ProtectionKeyRef != "env:TEST_SESSION_KEY" {
+			t.Fatalf("会话保护密钥配置 got %+v", cfg.Session)
+		}
+		if cfg.Runtime.InstanceID != "instance-test" ||
+			cfg.Runtime.Review.LeaseDuration != 5*time.Minute+3*time.Second ||
+			cfg.Runtime.Review.PersistenceBudget != 5*time.Millisecond ||
+			cfg.Runtime.Security.RecoveryInterval != time.Minute ||
+			cfg.Runtime.Security.WriterID != "writer-test" ||
+			!slices.Equal(cfg.Runtime.Security.InstanceIDs, []string{"instance-test", "instance-b"}) {
+			t.Fatalf("运行参数解码 got %+v", cfg.Runtime)
+		}
+		if err := cfg.ValidateRuntime(); err != nil {
+			t.Fatalf("ValidateRuntime() error = %v", err)
+		}
+	})
+
+	t.Run("[BR-23] 安全实例集合可由逗号分隔环境变量覆盖", func(t *testing.T) {
+		path := writeYAMLFile(t, content)
+		t.Setenv("ADMIN_BACKEND_RUNTIME_SECURITY_INSTANCE_IDS", "instance-env-a, instance-env-b")
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if !slices.Equal(cfg.Runtime.Security.InstanceIDs, []string{"instance-env-a", "instance-env-b"}) {
+			t.Fatalf("环境覆盖实例集合 got %v; want [instance-env-a instance-env-b]", cfg.Runtime.Security.InstanceIDs)
+		}
 	})
 }

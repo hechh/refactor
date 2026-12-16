@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/viper"
 
@@ -27,26 +28,30 @@ type SecretRef string
 
 // Config 是公共加载层归一化后的运行配置；admin 私有片段由 Admin 原样传递。
 type Config struct {
-	HTTP  HTTPConfig     `mapstructure:"http"`  // HTTP/TLS、容量与停机参数
-	BFF   BFFConfig      `mapstructure:"bff"`   // BFF 保护参数与密钥引用
-	MySQL MySQLConfig    `mapstructure:"mysql"` // MySQL 连接与连接池参数
-	Redis RedisConfig    `mapstructure:"redis"` // 单分片 Redis 连接参数
-	Admin map[string]any `mapstructure:"admin"` // admin 模块私有配置片段
+	HTTP    HTTPConfig     `mapstructure:"http"`    // HTTP/TLS、容量与停机参数
+	BFF     BFFConfig      `mapstructure:"bff"`     // BFF 保护参数与密钥引用
+	MySQL   MySQLConfig    `mapstructure:"mysql"`   // MySQL 连接与连接池参数
+	Redis   RedisConfig    `mapstructure:"redis"`   // 单分片 Redis 连接参数
+	Session SessionConfig  `mapstructure:"session"` // 会话重试结果的独立保护密钥
+	Runtime RuntimeConfig  `mapstructure:"runtime"` // Q-10 注入的进程、复核与安全恢复运行参数
+	Admin   map[string]any `mapstructure:"admin"`   // admin 模块私有配置片段
 }
 
 // HTTPConfig 是 HTTPS 接入、请求处理时限与容量上限配置。
 type HTTPConfig struct {
-	ListenAddr        string          `mapstructure:"listen_addr"`         // 监听地址，格式为 host:port
-	TLS               TLSConfig       `mapstructure:"tls"`                 // 服务端 HTTPS 证书文件
-	ReadHeaderTimeout time.Duration   `mapstructure:"read_header_timeout"` // 读取请求头超时，必须大于 0
-	ReadTimeout       time.Duration   `mapstructure:"read_timeout"`        // 读取整个请求超时，必须大于 0
-	WriteTimeout      time.Duration   `mapstructure:"write_timeout"`       // 写响应超时，必须大于 0
-	IdleTimeout       time.Duration   `mapstructure:"idle_timeout"`        // 空闲连接超时，必须大于 0
-	ShutdownTimeout   time.Duration   `mapstructure:"shutdown_timeout"`    // 停机排空预算，必须大于 0
-	MaxHeaderBytes    int             `mapstructure:"max_header_bytes"`    // 请求头字节上限，必须大于 0
-	MaxBodyBytes      int64           `mapstructure:"max_body_bytes"`      // 解密前请求体字节上限，必须大于 0
-	MaxResponseBytes  int64           `mapstructure:"max_response_bytes"`  // 响应字节上限，必须大于 0
-	RateLimit         RateLimitConfig `mapstructure:"rate_limit"`          // 请求限流窗口
+	ListenAddr         string          `mapstructure:"listen_addr"`          // 受限 BFF 入口监听地址，格式为 host:port
+	CallbackListenAddr string          `mapstructure:"callback_listen_addr"` // 飞书独立回调 HTTPS 监听地址，格式为 host:port
+	FeishuCallbackPath string          `mapstructure:"feishu_callback_path"` // 飞书独立回调的精确路径，必须以 / 开头
+	TLS                TLSConfig       `mapstructure:"tls"`                  // 服务端 HTTPS 证书文件
+	ReadHeaderTimeout  time.Duration   `mapstructure:"read_header_timeout"`  // 读取请求头超时，必须大于 0
+	ReadTimeout        time.Duration   `mapstructure:"read_timeout"`         // 读取整个请求超时，必须大于 0
+	WriteTimeout       time.Duration   `mapstructure:"write_timeout"`        // 写响应超时，必须大于 0
+	IdleTimeout        time.Duration   `mapstructure:"idle_timeout"`         // 空闲连接超时，必须大于 0
+	ShutdownTimeout    time.Duration   `mapstructure:"shutdown_timeout"`     // 停机排空预算，必须大于 0
+	MaxHeaderBytes     int             `mapstructure:"max_header_bytes"`     // 请求头字节上限，必须大于 0
+	MaxBodyBytes       int64           `mapstructure:"max_body_bytes"`       // 解密前请求体字节上限，必须大于 0
+	MaxResponseBytes   int64           `mapstructure:"max_response_bytes"`   // 响应字节上限，必须大于 0
+	RateLimit          RateLimitConfig `mapstructure:"rate_limit"`           // 请求限流窗口
 }
 
 // TLSConfig 保存服务端 HTTPS 证书与私钥文件路径。
@@ -69,6 +74,10 @@ type BFFConfig struct {
 	SignatureKeyRef          SecretRef     `mapstructure:"signature_key_ref"`           // HMAC-SHA256 密钥引用
 	PreviousEncryptionKeyRef SecretRef     `mapstructure:"previous_encryption_key_ref"` // 轮换旧加密密钥引用，可省
 	PreviousSignatureKeyRef  SecretRef     `mapstructure:"previous_signature_key_ref"`  // 轮换旧签名密钥引用，可省
+	EncryptionKeyID          string        `mapstructure:"encryption_key_id"`           // 活跃加密密钥标识，必须非空
+	SigningKeyID             string        `mapstructure:"signing_key_id"`              // 活跃签名密钥标识，必须非空
+	PreviousEncryptionKeyID  string        `mapstructure:"previous_encryption_key_id"`  // 上一代加密密钥标识，可省
+	PreviousSigningKeyID     string        `mapstructure:"previous_signing_key_id"`     // 上一代签名密钥标识，可省
 	MTLS                     MTLSConfig    `mapstructure:"mtls"`                        // 可选 BFF 双向 TLS 要求
 }
 
@@ -97,6 +106,34 @@ type RedisConfig struct {
 	PasswordRef SecretRef     `mapstructure:"password_ref"` // 认证密码引用，可省，为空表示无密码
 	DB          int           `mapstructure:"db"`           // 逻辑数据库编号，必须不小于 0
 	Timeout     time.Duration `mapstructure:"timeout"`      // 单次网络超时，可省，0 使用适配器默认值
+}
+
+// SessionConfig 是会话刷新重试结果的独立服务端保护密钥配置。
+type SessionConfig struct {
+	ProtectionKeyID  string    `mapstructure:"protection_key_id"`  // 保护密钥标识，必须非空且不超过 128 字符
+	ProtectionKeyRef SecretRef `mapstructure:"protection_key_ref"` // 保护密钥引用，必须为 env: 或 file: 引用
+}
+
+// RuntimeConfig 是 Q-10 显式注入的进程运行参数；本层不提供生产默认值。
+type RuntimeConfig struct {
+	InstanceID string                `mapstructure:"instance_id"` // 当前实例稳定标识，用于复核租约持有者
+	Review     ReviewRuntimeConfig   `mapstructure:"review"`      // 复核循环运行参数
+	Security   SecurityRuntimeConfig `mapstructure:"security"`    // 安全恢复评估参数与主体集合
+}
+
+// ReviewRuntimeConfig 是复核循环的租约、到期、落库预留与轮询参数。
+type ReviewRuntimeConfig struct {
+	LeaseDuration     time.Duration `mapstructure:"lease_duration"`     // 工作项租约有效期，必须长于单批预算
+	DueAfter          time.Duration `mapstructure:"due_after"`          // 最近成功核验后再次复核的间隔
+	PersistenceBudget time.Duration `mapstructure:"persistence_budget"` // 单员工落库与锁等待预留时间
+	Interval          time.Duration `mapstructure:"interval"`           // 无立即续跑积压时的下一轮等待间隔
+}
+
+// SecurityRuntimeConfig 是安全恢复评估周期与完整写端/实例主体集合。
+type SecurityRuntimeConfig struct {
+	RecoveryInterval time.Duration `mapstructure:"recovery_interval"` // 恢复评估轮询间隔，必须大于 0
+	WriterID         string        `mapstructure:"writer_id"`         // 统一写端稳定标识
+	InstanceIDs      []string      `mapstructure:"instance_ids"`      // 仍可接流量的 Gin 实例完整标识集合
 }
 
 // Load 读取指定 YAML 文件，叠加 ADMIN_BACKEND_ 前缀环境变量，归一化并校验配置。
@@ -147,8 +184,53 @@ func (c *Config) Validate() error {
 	if err := c.Redis.validate(); err != nil {
 		return err
 	}
+	if err := c.Session.validate(); err != nil {
+		return err
+	}
+	if err := validateOptionalRuntime(c.Runtime); err != nil {
+		return err
+	}
 	if len(c.Admin) == 0 {
 		return configError("admin 片段缺失")
+	}
+	return nil
+}
+
+// ValidateRuntime 校验组合根必需的 Q-10 显式运行参数与独立入口参数。
+// 这些字段没有默认值：配置加载层为兼容旧样例允许省略，但 Build 前必须通过本校验。
+func (c *Config) ValidateRuntime() error {
+	if c == nil {
+		return configError("配置对象为空")
+	}
+	if err := validateRuntimeConfig(c.Runtime); err != nil {
+		return err
+	}
+	if c.HTTP.CallbackListenAddr == "" {
+		return configError("http.callback_listen_addr 不能为空")
+	}
+	if err := c.HTTP.validateCallback(); err != nil {
+		return err
+	}
+	if c.HTTP.FeishuCallbackPath == "" {
+		return configError("http.feishu_callback_path 不能为空")
+	}
+	if c.BFF.SigningKeyID == "" {
+		return configError("bff.signing_key_id 不能为空")
+	}
+	if c.BFF.EncryptionKeyID == "" {
+		return configError("bff.encryption_key_id 不能为空")
+	}
+	if c.BFF.PreviousSignatureKeyRef != "" && c.BFF.PreviousSigningKeyID == "" {
+		return configError("bff.previous_signing_key_id 不能为空")
+	}
+	if c.BFF.PreviousEncryptionKeyRef != "" && c.BFF.PreviousEncryptionKeyID == "" {
+		return configError("bff.previous_encryption_key_id 不能为空")
+	}
+	if c.Session.ProtectionKeyID == "" {
+		return configError("session.protection_key_id 不能为空")
+	}
+	if c.Session.ProtectionKeyRef == "" {
+		return configError("session.protection_key_ref 不能为空")
 	}
 	return nil
 }
@@ -157,40 +239,56 @@ func (c *Config) Validate() error {
 // 必填键只登记零值以接收环境注入，零值仍会被 Validate 拒绝，不构成可用默认配置。
 func knownDefaults() map[string]any {
 	return map[string]any{
-		"http.listen_addr":                "",
-		"http.tls.cert_file":              "",
-		"http.tls.key_file":               "",
-		"http.read_header_timeout":        time.Duration(0),
-		"http.read_timeout":               time.Duration(0),
-		"http.write_timeout":              time.Duration(0),
-		"http.idle_timeout":               time.Duration(0),
-		"http.shutdown_timeout":           time.Duration(0),
-		"http.max_header_bytes":           0,
-		"http.max_body_bytes":             int64(0),
-		"http.max_response_bytes":         int64(0),
-		"http.rate_limit.requests":        0,
-		"http.rate_limit.window":          time.Duration(0),
-		"bff.time_window":                 time.Duration(0),
-		"bff.nonce_retention":             time.Duration(0),
-		"bff.encryption_key_ref":          "",
-		"bff.signature_key_ref":           "",
-		"bff.previous_encryption_key_ref": "",
-		"bff.previous_signature_key_ref":  "",
-		"bff.mtls.required":               false,
-		"bff.mtls.client_ca_file":         "",
-		"mysql.name":                      "",
-		"mysql.dsn_ref":                   "",
-		"mysql.timeout":                   time.Duration(0),
-		"mysql.max_open_conns":            0,
-		"mysql.max_idle_conns":            0,
-		"mysql.conn_max_lifetime":         time.Duration(0),
-		"mysql.conn_max_idle_time":        time.Duration(0),
-		"redis.name":                      "",
-		"redis.addr":                      "",
-		"redis.username":                  "",
-		"redis.password_ref":              "",
-		"redis.db":                        0,
-		"redis.timeout":                   time.Duration(0),
+		"http.listen_addr":                   "",
+		"http.callback_listen_addr":          "",
+		"http.feishu_callback_path":          "",
+		"http.tls.cert_file":                 "",
+		"http.tls.key_file":                  "",
+		"http.read_header_timeout":           time.Duration(0),
+		"http.read_timeout":                  time.Duration(0),
+		"http.write_timeout":                 time.Duration(0),
+		"http.idle_timeout":                  time.Duration(0),
+		"http.shutdown_timeout":              time.Duration(0),
+		"http.max_header_bytes":              0,
+		"http.max_body_bytes":                int64(0),
+		"http.max_response_bytes":            int64(0),
+		"http.rate_limit.requests":           0,
+		"http.rate_limit.window":             time.Duration(0),
+		"bff.time_window":                    time.Duration(0),
+		"bff.nonce_retention":                time.Duration(0),
+		"bff.encryption_key_ref":             "",
+		"bff.signature_key_ref":              "",
+		"bff.previous_encryption_key_ref":    "",
+		"bff.previous_signature_key_ref":     "",
+		"bff.encryption_key_id":              "",
+		"bff.signing_key_id":                 "",
+		"bff.previous_encryption_key_id":     "",
+		"bff.previous_signing_key_id":        "",
+		"bff.mtls.required":                  false,
+		"bff.mtls.client_ca_file":            "",
+		"mysql.name":                         "",
+		"mysql.dsn_ref":                      "",
+		"mysql.timeout":                      time.Duration(0),
+		"mysql.max_open_conns":               0,
+		"mysql.max_idle_conns":               0,
+		"mysql.conn_max_lifetime":            time.Duration(0),
+		"mysql.conn_max_idle_time":           time.Duration(0),
+		"redis.name":                         "",
+		"redis.addr":                         "",
+		"redis.username":                     "",
+		"redis.password_ref":                 "",
+		"redis.db":                           0,
+		"redis.timeout":                      time.Duration(0),
+		"session.protection_key_id":          "",
+		"session.protection_key_ref":         "",
+		"runtime.instance_id":                "",
+		"runtime.review.lease_duration":      time.Duration(0),
+		"runtime.review.due_after":           time.Duration(0),
+		"runtime.review.persistence_budget":  time.Duration(0),
+		"runtime.review.interval":            time.Duration(0),
+		"runtime.security.recovery_interval": time.Duration(0),
+		"runtime.security.writer_id":         "",
+		"runtime.security.instance_ids":      []string{},
 	}
 }
 
@@ -300,6 +398,45 @@ func (r *configReader) boolean(key string) bool {
 	return false
 }
 
+// stringList 读取字符串列表；YAML 列表与逗号分隔的环境变量覆盖都按同一规则解析。
+func (r *configReader) stringList(key string) []string {
+	if r.err != nil {
+		return nil
+	}
+	value := r.v.Get(key)
+	if value == nil {
+		return nil
+	}
+	switch typed := value.(type) {
+	case []string:
+		return append([]string(nil), typed...)
+	case []any:
+		items := make([]string, 0, len(typed))
+		for _, item := range typed {
+			text, ok := item.(string)
+			if !ok {
+				r.err = configError("%s 必须为字符串列表", key)
+				return nil
+			}
+			items = append(items, text)
+		}
+		return items
+	case string:
+		trimmed := strings.TrimSpace(typed)
+		if trimmed == "" {
+			return nil
+		}
+		parts := strings.Split(trimmed, ",")
+		for index := range parts {
+			parts[index] = strings.TrimSpace(parts[index])
+		}
+		return parts
+	default:
+		r.err = configError("%s 必须为字符串列表", key)
+		return nil
+	}
+}
+
 func toInt64(value any) (int64, bool) {
 	switch typed := value.(type) {
 	case int:
@@ -320,10 +457,12 @@ func toInt64(value any) (int64, bool) {
 func decodeConfig(v *viper.Viper) (*Config, error) {
 	r := &configReader{v: v}
 	cfg := &Config{
-		HTTP:  decodeHTTP(r),
-		BFF:   decodeBFF(r),
-		MySQL: decodeMySQL(r),
-		Redis: decodeRedis(r),
+		HTTP:    decodeHTTP(r),
+		BFF:     decodeBFF(r),
+		MySQL:   decodeMySQL(r),
+		Redis:   decodeRedis(r),
+		Session: decodeSession(r),
+		Runtime: decodeRuntime(r),
 	}
 	if r.err != nil {
 		return nil, r.err
@@ -338,7 +477,9 @@ func decodeConfig(v *viper.Viper) (*Config, error) {
 
 func decodeHTTP(r *configReader) HTTPConfig {
 	return HTTPConfig{
-		ListenAddr: r.text("http.listen_addr"),
+		ListenAddr:         r.text("http.listen_addr"),
+		CallbackListenAddr: r.text("http.callback_listen_addr"),
+		FeishuCallbackPath: r.text("http.feishu_callback_path"),
 		TLS: TLSConfig{
 			CertFile: r.text("http.tls.cert_file"),
 			KeyFile:  r.text("http.tls.key_file"),
@@ -366,6 +507,10 @@ func decodeBFF(r *configReader) BFFConfig {
 		SignatureKeyRef:          SecretRef(r.text("bff.signature_key_ref")),
 		PreviousEncryptionKeyRef: SecretRef(r.text("bff.previous_encryption_key_ref")),
 		PreviousSignatureKeyRef:  SecretRef(r.text("bff.previous_signature_key_ref")),
+		EncryptionKeyID:          r.text("bff.encryption_key_id"),
+		SigningKeyID:             r.text("bff.signing_key_id"),
+		PreviousEncryptionKeyID:  r.text("bff.previous_encryption_key_id"),
+		PreviousSigningKeyID:     r.text("bff.previous_signing_key_id"),
 		MTLS: MTLSConfig{
 			Required:     r.boolean("bff.mtls.required"),
 			ClientCAFile: r.text("bff.mtls.client_ca_file"),
@@ -396,6 +541,30 @@ func decodeRedis(r *configReader) RedisConfig {
 	}
 }
 
+func decodeSession(r *configReader) SessionConfig {
+	return SessionConfig{
+		ProtectionKeyID:  r.text("session.protection_key_id"),
+		ProtectionKeyRef: SecretRef(r.text("session.protection_key_ref")),
+	}
+}
+
+func decodeRuntime(r *configReader) RuntimeConfig {
+	return RuntimeConfig{
+		InstanceID: r.text("runtime.instance_id"),
+		Review: ReviewRuntimeConfig{
+			LeaseDuration:     r.duration("runtime.review.lease_duration"),
+			DueAfter:          r.duration("runtime.review.due_after"),
+			PersistenceBudget: r.duration("runtime.review.persistence_budget"),
+			Interval:          r.duration("runtime.review.interval"),
+		},
+		Security: SecurityRuntimeConfig{
+			RecoveryInterval: r.duration("runtime.security.recovery_interval"),
+			WriterID:         r.text("runtime.security.writer_id"),
+			InstanceIDs:      r.stringList("runtime.security.instance_ids"),
+		},
+	}
+}
+
 func decodeAdmin(v *viper.Viper) (map[string]any, error) {
 	// AllSettings 按叶子键调用 Get，因此 admin 片段内的环境覆盖也会被带入原始映射。
 	value := v.AllSettings()["admin"]
@@ -411,12 +580,18 @@ func decodeAdmin(v *viper.Viper) (map[string]any, error) {
 
 func normalizeConfig(cfg *Config) {
 	cfg.HTTP.ListenAddr = strings.TrimSpace(cfg.HTTP.ListenAddr)
+	cfg.HTTP.CallbackListenAddr = strings.TrimSpace(cfg.HTTP.CallbackListenAddr)
+	cfg.HTTP.FeishuCallbackPath = strings.TrimSpace(cfg.HTTP.FeishuCallbackPath)
 	cfg.HTTP.TLS.CertFile = strings.TrimSpace(cfg.HTTP.TLS.CertFile)
 	cfg.HTTP.TLS.KeyFile = strings.TrimSpace(cfg.HTTP.TLS.KeyFile)
 	cfg.BFF.EncryptionKeyRef = normalizeSecretRef(cfg.BFF.EncryptionKeyRef)
 	cfg.BFF.SignatureKeyRef = normalizeSecretRef(cfg.BFF.SignatureKeyRef)
 	cfg.BFF.PreviousEncryptionKeyRef = normalizeSecretRef(cfg.BFF.PreviousEncryptionKeyRef)
 	cfg.BFF.PreviousSignatureKeyRef = normalizeSecretRef(cfg.BFF.PreviousSignatureKeyRef)
+	cfg.BFF.EncryptionKeyID = strings.TrimSpace(cfg.BFF.EncryptionKeyID)
+	cfg.BFF.SigningKeyID = strings.TrimSpace(cfg.BFF.SigningKeyID)
+	cfg.BFF.PreviousEncryptionKeyID = strings.TrimSpace(cfg.BFF.PreviousEncryptionKeyID)
+	cfg.BFF.PreviousSigningKeyID = strings.TrimSpace(cfg.BFF.PreviousSigningKeyID)
 	cfg.BFF.MTLS.ClientCAFile = strings.TrimSpace(cfg.BFF.MTLS.ClientCAFile)
 	cfg.MySQL.Name = strings.TrimSpace(cfg.MySQL.Name)
 	cfg.MySQL.DSNRef = normalizeSecretRef(cfg.MySQL.DSNRef)
@@ -424,6 +599,13 @@ func normalizeConfig(cfg *Config) {
 	cfg.Redis.Addr = strings.TrimSpace(cfg.Redis.Addr)
 	cfg.Redis.Username = strings.TrimSpace(cfg.Redis.Username)
 	cfg.Redis.PasswordRef = normalizeSecretRef(cfg.Redis.PasswordRef)
+	cfg.Session.ProtectionKeyID = strings.TrimSpace(cfg.Session.ProtectionKeyID)
+	cfg.Session.ProtectionKeyRef = normalizeSecretRef(cfg.Session.ProtectionKeyRef)
+	cfg.Runtime.InstanceID = strings.TrimSpace(cfg.Runtime.InstanceID)
+	cfg.Runtime.Security.WriterID = strings.TrimSpace(cfg.Runtime.Security.WriterID)
+	for index := range cfg.Runtime.Security.InstanceIDs {
+		cfg.Runtime.Security.InstanceIDs[index] = strings.TrimSpace(cfg.Runtime.Security.InstanceIDs[index])
+	}
 }
 
 func normalizeSecretRef(ref SecretRef) SecretRef {
@@ -435,6 +617,9 @@ func (c *HTTPConfig) validate() error {
 		return err
 	}
 	if err := validateHostPort("http.listen_addr", c.ListenAddr, true); err != nil {
+		return err
+	}
+	if err := c.validateCallback(); err != nil {
 		return err
 	}
 	if err := requireText("http.tls.cert_file", c.TLS.CertFile); err != nil {
@@ -459,6 +644,31 @@ func (c *HTTPConfig) validate() error {
 		}
 	}
 	return c.validateCapacity()
+}
+
+// validateCallback 校验可选的独立路由入口；完整入口参数由 ValidateRuntime 强制要求。
+func (c *HTTPConfig) validateCallback() error {
+	if c.CallbackListenAddr != "" {
+		if err := validateHostPort("http.callback_listen_addr", c.CallbackListenAddr, true); err != nil {
+			return err
+		}
+		if c.CallbackListenAddr == c.ListenAddr {
+			return configError("http.callback_listen_addr 不得与 http.listen_addr 相同")
+		}
+	}
+	if c.FeishuCallbackPath == "" {
+		return nil
+	}
+	if err := requireText("http.feishu_callback_path", c.FeishuCallbackPath); err != nil {
+		return err
+	}
+	if c.FeishuCallbackPath == "/" {
+		return configError("http.feishu_callback_path 必须是以 / 开头的精确路径")
+	}
+	if strings.ContainsAny(c.FeishuCallbackPath, ":*? \t\r\n") || strings.Contains(c.FeishuCallbackPath, "//") {
+		return configError("http.feishu_callback_path 不能包含参数、通配或空白")
+	}
+	return nil
 }
 
 func (c *HTTPConfig) validateCapacity() error {
@@ -491,10 +701,152 @@ func (c *BFFConfig) validate() error {
 	if err := validateKeyRefs(c); err != nil {
 		return err
 	}
+	if c.NonceRetention < 120*time.Second || c.NonceRetention < 2*c.TimeWindow {
+		return configError("bff.nonce_retention 必须不小于 max(120s, 2×bff.time_window)")
+	}
+	if err := c.validateKeyIDs(); err != nil {
+		return err
+	}
 	if c.MTLS.Required {
 		return requireText("bff.mtls.client_ca_file", c.MTLS.ClientCAFile)
 	}
 	return optionalText("bff.mtls.client_ca_file", c.MTLS.ClientCAFile)
+}
+
+// validateKeyIDs 校验可选的密钥标识与上一代引用的成对关系；活跃标识由 ValidateRuntime 强制。
+func (c *BFFConfig) validateKeyIDs() error {
+	ids := []struct {
+		path  string
+		value string
+	}{
+		{"bff.signing_key_id", c.SigningKeyID},
+		{"bff.previous_signing_key_id", c.PreviousSigningKeyID},
+		{"bff.encryption_key_id", c.EncryptionKeyID},
+		{"bff.previous_encryption_key_id", c.PreviousEncryptionKeyID},
+	}
+	for _, item := range ids {
+		if err := validateOptionalIdentifier(item.path, item.value); err != nil {
+			return err
+		}
+	}
+	if c.PreviousSigningKeyID != "" && c.PreviousSigningKeyID == c.SigningKeyID {
+		return configError("bff.previous_signing_key_id 不得与 bff.signing_key_id 相同")
+	}
+	if c.PreviousEncryptionKeyID != "" && c.PreviousEncryptionKeyID == c.EncryptionKeyID {
+		return configError("bff.previous_encryption_key_id 不得与 bff.encryption_key_id 相同")
+	}
+	if c.PreviousSignatureKeyRef == "" && c.PreviousSigningKeyID != "" {
+		return configError("bff.previous_signing_key_id 需要同时配置 bff.previous_signature_key_ref")
+	}
+	if c.PreviousEncryptionKeyRef == "" && c.PreviousEncryptionKeyID != "" {
+		return configError("bff.previous_encryption_key_id 需要同时配置 bff.previous_encryption_key_ref")
+	}
+	if c.PreviousSignatureKeyRef != "" && c.PreviousSigningKeyID == "" {
+		return configError("bff.previous_signing_key_id 不能为空")
+	}
+	if c.PreviousEncryptionKeyRef != "" && c.PreviousEncryptionKeyID == "" {
+		return configError("bff.previous_encryption_key_id 不能为空")
+	}
+	return nil
+}
+
+// SessionConfig.validate 允许未配置（兼容旧样例），但一旦出现字段就必须成对且合法。
+func (c *SessionConfig) validate() error {
+	if c.ProtectionKeyID == "" && c.ProtectionKeyRef == "" {
+		return nil
+	}
+	if err := validateOptionalIdentifier("session.protection_key_id", c.ProtectionKeyID); err != nil {
+		return err
+	}
+	if c.ProtectionKeyID == "" {
+		return configError("session.protection_key_id 不能为空")
+	}
+	return validateSecretRef("session.protection_key_ref", c.ProtectionKeyRef, true)
+}
+
+// hasRuntimeConfig 判断是否声明了任一 Q-10 运行参数，用于区分旧样例与不完整配置。
+func hasRuntimeConfig(r RuntimeConfig) bool {
+	return r.InstanceID != "" ||
+		r.Review.LeaseDuration != 0 ||
+		r.Review.DueAfter != 0 ||
+		r.Review.PersistenceBudget != 0 ||
+		r.Review.Interval != 0 ||
+		r.Security.RecoveryInterval != 0 ||
+		r.Security.WriterID != "" ||
+		len(r.Security.InstanceIDs) > 0
+}
+
+// validateOptionalRuntime 在未声明运行参数时放行旧样例；一旦声明就必须提供完整且合法的值。
+func validateOptionalRuntime(r RuntimeConfig) error {
+	if !hasRuntimeConfig(r) {
+		return nil
+	}
+	return validateRuntimeConfig(r)
+}
+
+// validateRuntimeConfig 校验运行参数的结构与正值约束，不补任何默认值。
+func validateRuntimeConfig(r RuntimeConfig) error {
+	if r.InstanceID == "" {
+		return configError("runtime.instance_id 不能为空")
+	}
+	if err := validateOptionalIdentifier("runtime.instance_id", r.InstanceID); err != nil {
+		return err
+	}
+	durations := []struct {
+		path  string
+		value time.Duration
+	}{
+		{"runtime.review.lease_duration", r.Review.LeaseDuration},
+		{"runtime.review.due_after", r.Review.DueAfter},
+		{"runtime.review.persistence_budget", r.Review.PersistenceBudget},
+		{"runtime.review.interval", r.Review.Interval},
+		{"runtime.security.recovery_interval", r.Security.RecoveryInterval},
+	}
+	for _, item := range durations {
+		if item.value <= 0 {
+			return configError("%s 必须大于 0", item.path)
+		}
+	}
+	if r.Security.WriterID == "" {
+		return configError("runtime.security.writer_id 不能为空")
+	}
+	if err := validateOptionalIdentifier("runtime.security.writer_id", r.Security.WriterID); err != nil {
+		return err
+	}
+	if len(r.Security.InstanceIDs) == 0 {
+		return configError("runtime.security.instance_ids 不能为空")
+	}
+	seen := make(map[string]struct{}, len(r.Security.InstanceIDs))
+	for _, instanceID := range r.Security.InstanceIDs {
+		if instanceID == "" {
+			return configError("runtime.security.instance_ids 不能包含空标识")
+		}
+		if err := validateOptionalIdentifier("runtime.security.instance_ids", instanceID); err != nil {
+			return err
+		}
+		if _, duplicate := seen[instanceID]; duplicate {
+			return configError("runtime.security.instance_ids 不能包含重复标识")
+		}
+		seen[instanceID] = struct{}{}
+	}
+	return nil
+}
+
+// _MAX_RUNTIME_IDENTIFIER_LENGTH 与冻结的 128 字符外部/主体标识上限一致。
+const _MAX_RUNTIME_IDENTIFIER_LENGTH = 128
+
+// validateOptionalIdentifier 校验可省的稳定标识；空值返回 nil，由调用方决定是否必填。
+func validateOptionalIdentifier(path, value string) error {
+	if value == "" {
+		return nil
+	}
+	if err := requireText(path, value); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(value) > _MAX_RUNTIME_IDENTIFIER_LENGTH {
+		return configError("%s 不得超过 %d 字符", path, _MAX_RUNTIME_IDENTIFIER_LENGTH)
+	}
+	return nil
 }
 
 func validateKeyRefs(c *BFFConfig) error {

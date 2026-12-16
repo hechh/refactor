@@ -2,8 +2,13 @@
 # 密钥、DSN 等敏感值只写 env:<变量名> 或 file:<路径> 引用，不写入明文；
 # 可用 ADMIN_BACKEND_ 前缀的环境变量覆盖同名键（把键路径的点号换成下划线）。
 # Q-08～Q-13 确认前，下列数值与超时都是合成示例，不得当作生产默认值。
+# 本样例中的运行参数（callback 入口、BFF 密钥标识、会话保护密钥、runtime.*）均为 Q-10 合成示例，
+# 组合根不提供默认值；部署必须显式填写并确认后再使用，缺失时装配会快速失败。
 http:
   listen_addr: "127.0.0.1:18443"
+  # 飞书独立回调 HTTPS 入口：只登记配置的精确回调路径，不挂在 BFF 入口上。
+  callback_listen_addr: "127.0.0.1:18444"
+  feishu_callback_path: "/feishu/events"
   tls:
     cert_file: "configs/local/tls/admin.example.crt"
     key_file: "configs/local/tls/admin.example.key"
@@ -23,7 +28,10 @@ bff:
   nonce_retention: 4m
   encryption_key_ref: "env:ADMIN_BACKEND_BFF_ENCRYPTION_KEY"
   signature_key_ref: "env:ADMIN_BACKEND_BFF_SIGNATURE_KEY"
-  # 可省项：上一代密钥引用仅在轮换过渡期填写；此处省略表示不启用。
+  # 以下是合成的密钥标识（不是密钥值）；协议对端必须使用同一标识，未知标识不回落。
+  encryption_key_id: "enc-example-active"
+  signing_key_id: "sig-example-active"
+  # 可省项：上一代密钥引用与标识仅在轮换过渡期成对填写；此处省略表示不启用。
   mtls:
     required: false
     # required 为 true 时必须填写 client_ca_file；默认不强制 mTLS。
@@ -42,6 +50,23 @@ redis:
   password_ref: "env:ADMIN_BACKEND_REDIS_PASSWORD"
   db: 0
   timeout: 2s
+session:
+  # 刷新重试结果的独立服务端保护密钥：合成标识 + 仅引用；密钥值不从明文配置读取。
+  protection_key_id: "session-example"
+  protection_key_ref: "env:ADMIN_BACKEND_SESSION_PROTECTION_KEY"
+runtime:
+  # 以下均为 Q-10 合成示例，非生产发布参数；实际实例/写端标识与时限须由部署负责人确认。
+  instance_id: "admin-example-1"
+  review:
+    lease_duration: 5m3s
+    due_after: 1m
+    persistence_budget: 5ms
+    interval: 30s
+  security:
+    # 安全恢复主体集合：统一写端 + 所有仍可接流量的 Gin 实例；缺失时恢复评估拒绝并告警。
+    recovery_interval: 1m
+    writer_id: "mysql-example-writer"
+    instance_ids: ["admin-example-1"]
 admin:
   feishu:
     tenant_key: "tenant_synthetic_example"
@@ -50,9 +75,10 @@ admin:
     verification_token_ref: "env:ADMIN_BACKEND_FEISHU_VERIFICATION_TOKEN"
     encrypt_key_ref: "env:ADMIN_BACKEND_FEISHU_ENCRYPT_KEY"
   review:
+    # 合成参数同时满足模块的最坏批次/预算交叉约束，仅供结构与装配校验，不是生产容量。
     batch_size: 100
-    batch_timeout: 30s
-    query_timeout: 5s
+    batch_timeout: 5m2s
+    query_timeout: 1s
     retry_limit: 2
-    retry_interval: 1s
-    budget: 10m
+    retry_interval: 0s
+    budget: 7m
