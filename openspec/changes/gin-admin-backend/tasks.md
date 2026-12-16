@@ -998,23 +998,23 @@
 
 **依赖与前置条件：** 2.1、2.3、2.4、2.6 就绪。先按稳定排序和注入的分页参数验证；Q-09 已按 design §2.4 冻结分页，Q-13 未确认的快照/补记字段不得默认发布。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.8 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 普通读取先在同一权威快照用相应会话检查与权限判定，再读数据；只成功的合格操作走活动记账。历史审计无需目标还存在，失败或拒绝不得泄漏列表条目。
   - 验证稳定次序、空/首/末页、非法参数与未授权查询；显式证明 BR-07 满界时读请求无数据和无活动副作用及恢复条件。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -count=1 -run '^Test_(QueryAccounts|QueryGroups|QueryAudit|QuerySelf)_' ./internal/module/admin`
   Expected: 按权限返回正确条目和分页，历史可查；拒绝时无敏感记录、无非法续期。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/queries.go internal/module/admin/queries_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.8` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.8` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -1023,25 +1023,34 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -count=1 -run '^Test_(QueryAccounts|QueryGroups|QueryAudit|QuerySelf)_' ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.8/query-test-final.log：退出码 0，ok platform-admin/internal/module/admin 0.024s；18 个顶层测试与 60 个子测试 PASS，0 FAIL，0 SKIP`、`internal/module/admin/queries_test.go:287 Test_QueryAccounts_PaginationStableOrder：同创建时间账号按 ID 降序、created_at 主键、首/末/越界页、默认分页与视图秒/布尔映射`、`internal/module/admin/queries_test.go:438 Test_QueryAccounts_PaginationValidation 与 :464 Test_QueryAccounts_PermissionScope：非法分页、权限分离、AC-01 无权限 403、AC-18/AC-19 超管资格暂停与恢复`、`internal/module/admin/queries_test.go:544 Test_QueryAccounts_QualificationBoundary：AC-16 恰满 15 分钟拒绝且不吊销/不记账，AC-17 恢复后同会话可读并记账`、`internal/module/admin/queries_test.go:609、637、677：AC-23 Access 过期不续期、AC-50 缺失或旧栅栏拒绝、AC-26 interactive 成功记账/background 与 refresh 不记账/活动记账失败丢弃结果`、`internal/module/admin/queries_test.go:761 Test_QueryAccounts_DetailAndBindings：账号详情与绑定读模型的授权、错误与排序`、`internal/module/admin/queries_test.go:860、972、1064：Test_QueryGroups 分页、详情名单排序与权限、在职边界与活动记账`、`internal/module/admin/queries_test.go:1120、1224、1285：Test_QueryAudit 历史稳定分页与删除目标仍可查、Q-13 保守快照/保留、权限与非法分页、活动记账`、`internal/module/admin/queries_test.go:1325 Test_QueryAudit_SQLiteAdapter：GORM SQLite 只读事务内 ListTenantAudits 与账号/组/本人授权查询`、`internal/module/admin/queries_test.go:1534、1571、1648：Test_QuerySelf 本人资料与字典序权限、超管资格暂停恢复、AC-33 停用组与拒绝/活动记账`。
+- **行为证据**：命令 `gofmt -l internal/module/admin/queries.go internal/module/admin/queries_test.go`；退出码 0；证据位置 `两个手写 Go 文件均无列出路径，gofmt 检查通过`。
+- **行为证据**：命令 `go vet -mod=readonly ./internal/module/admin`；退出码 0；证据位置 `受影响包无诊断输出，go vet 通过`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck -root internal/module/admin`；退出码 0；证据位置 `rulecheck: 通过；补齐导出测试方法与 Test_ 文档注释后用于受影响模块，退出码 0`。
+- **行为证据**：命令 `C:/Users/EDY/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `Workflow structure check: OK；Implementation anchors not checked；只做结构与落位核对，不构成验收或独立复核；系统 PATH 的 python 为 WindowsApps 占位，使用 DSH bundled Python`。
+- **行为证据**：命令 `openspec status --change gin-admin-backend --json`；退出码 0；证据位置 `changeRoot=E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend；planningComplete=true；仅确认变更根，不表示验收通过`。
+- **行为证据**：命令 `C:/Users/EDY/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend --task 2.8 --base 84787bb7755cef0a8aaf0466a67e882045133c24 --id-only`；退出码 0；证据位置 `定向验证前后各运行一次 --id-only，两次均输出 tree:6c9990891e6ade4a4c84683abdf091824daec3dd；固定 base 为 84787bb7755cef0a8aaf0466a67e882045133c24，与 HEAD 一致`。
+- **行为证据**：命令 `git status --short --untracked-files=all`；退出码 0；证据位置 `仅显示 ?? internal/module/admin/queries.go 与 ?? internal/module/admin/queries_test.go；无本任务范围外改动，未暂存、未提交`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-2-8`
+  - 复核者：`review-2-8`
+  - 复核候选：`tree:6c9990891e6ade4a4c84683abdf091824daec3dd`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.4.8 | 待复核 | - |
-  | 项目规范 §3.4.9 | 待复核 | - |
-  | 代码规范 §6.5.2 | 待复核 | - |
-  | 代码规范 §8.1.3 | 待复核 | - |
-  | 代码规范 §8.1.5 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 测试规范 §4.1 | 待复核 | - |
-  | 测试规范 §5.1 | 待复核 | - |
-  | 测试规范 §5.2 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.4 | 通过 | `queries.go:170-200` 消费侧 IAuditReader，`*gormTenantTransaction` 生产实现、测试替身 `queries_test.go:42-77`；`:221-243` 复用 withTenantReadSnapshot，仅读写 admin 自有表/pb 模型 |
+  | 项目规范 §3.4.8 | 通过 | 仅 `internal/module/admin/queries.go`、`queries_test.go`；查询/校验/排序映射与测试同模块；无 init/其他模块表或私有实现引用 |
+  | 项目规范 §3.4.9 | 通过 | `queries.go:252-286` 授权查询复用 admin 的会话/栅栏/权限判定；RecordActivity 走 admin SessionService，未外移 framework/shared |
+  | 代码规范 §6.5.2 | 通过 | 固定中文错误仅含固定字段名，不含凭证/token/签名/密钥/手机号；`invalidQueryID` 不回显输入值（`:258-291,642-645,849-855`） |
+  | 代码规范 §8.1.3 | 通过 | withReadView:222、7 个 Query* 与 ListTenantAudits:179 均 ctx 首参；ctx 不入结构（`:130-148`），并传入活动记账（`:332-342`） |
+  | 代码规范 §8.1.5 | 通过 | 只读事务由既有 withTenantReadSnapshot 管理，成功/错误/提前返回均 rollback（`store.go:615-653`）；withReadView `queries.go:221-243` 不另持资源 |
+  | 代码规范 §9.3 | 通过 | opaque hex ID 校验（`:411-449,553-555`）；分页负值/过大拒绝、0 取默认（`:293-329`）；ListTenantAudits 参数化且租户限定（`:186-192`），无 SQL 拼接/硬编码密钥 |
+  | 测试规范 §4.1 | 通过 | 正常分页/详情/本人查询 `queries_test.go:287-435,860-969,1120-1221`；参数、鉴权、错误码、副作用均有覆盖；拒绝无敏感条目且不续期；无排序入参故非法排序不适用 |
+  | 测试规范 §5.1 | 通过 | mutationTestClock 受控时钟，`:140-181` 走真实 SessionService.Authenticate；表驱动/paging，t.Run 名含 `[BR-xx/AC-xx]`；覆盖首末越界空页、非法页/ID、15 分钟边界、超管暂停恢复、停用组和权限矩阵 |
+  | 测试规范 §5.2 | 通过 | 仅替换事务开启器/时钟（`queries_test.go:20-77` 内存 fake）；`:1325-1531` 用既有内存 SQLite/GORM 只读事务，保留真实 SessionService/权限/查询入口，不连真实外部 |
+  | 测试规范 §5.3 | 通过 | queryTestRequireCode 断言具体 UError code；`queryTestAssertSessionUnchanged`（`:207-222`）断言拒绝后不续期；got/want、t.Helper、子测试独立断言 |
+
+- **复核结论**：`review-2-8` 独立复核通过；18 顶层/60 子测试 PASS；权威快照、分页稳定排序、历史审计、本人信息与成功 interactive 活动记账均满足，Q-13 保持保守；真实 MySQL/HTTP 适配留后续。
 
 ## Phase 3: Interface Adapters & Bootstrap
 
