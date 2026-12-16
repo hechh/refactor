@@ -459,23 +459,23 @@
 
 **依赖与前置条件：** 2.1 就绪；用归一化证据构造替身，不依赖 Q-08 的真实事件字段或可达飞书，也不依赖 1.4 的 wire DTO。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.2 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 以账号和资料、任职归属、全端撤销代次和超管资格代次为事务化输出；外部 I/O 在取锁前，合并时核对依据与本地事实版本。已证旧通知不误伤当前任职；待归属事件保持可再次复核。
   - 用归一化已知、缺失、过时和乱序事实断言状态、有效绑定/委派、历史审计及全端撤销代次；用后续会话任务检查真实登录侧效果。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -count=1 -run '^Test_(ResolveLoginEligibility|ApplyQualification)_' ./internal/module/admin`
   Expected: 首建及资料同步不覆盖人工状态；未知事实不误作离职；离职或暂挂相关影响、拒绝及审计顺序与引用场景一致。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/service.go internal/module/admin/service_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.2` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.2` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -484,26 +484,36 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -count=1 -run '^Test_(ResolveLoginEligibility|ApplyQualification)_' ./internal/module/admin`；退出码 0；证据位置 `internal/module/admin/service_test.go:673 Test_ResolveLoginEligibility_FirstLogin：AC-01 首次在职只建一个启用无角色账号、AC-04 首次明确离职建禁用记录、AC-02 资格缺失/目录超时不误判离职且不改旧会话与代次、AC-05 证据租户或主体不匹配不建号`、`internal/module/admin/service_test.go:886 Test_ApplyQualification_SuperAdminQualification：AC-21 首授/撤销后重授推进超管代次并同步内置组、AC-20 明确撤销立即移除内置组且保留普通权限会话、AC-18 暂不可查仅暂停并保留绑定、AC-19 恢复不改代次`、`internal/module/admin/service_test.go:1118 Test_ApplyQualification_ProfileSync：AC-06 四项资料同步不覆盖人工状态/绑定/委派，缺失字段不清空已有资料`、`internal/module/admin/service_test.go:1206 Test_ApplyQualification_StaleIdempotent：缺失证据不变、同依据重复提交陈旧忽略、乱序旧离职不覆盖新确认在职、新依据下重复停用/离职不重复副作用`、`internal/module/admin/service_test.go:1369 Test_ResolveLoginEligibility_Policy：AC-10 人工禁用叠加在职仍拒绝、AC-09 临时停用全端吊销后新代次恢复、查询期间并发新事实使陈旧目录结果失效`、`internal/module/admin/service_test.go:1525 Test_ApplyQualification_EmploymentTransitions：AC-09 停用全端吊销保留绑定/委派并恢复、AC-10 人工禁用保留、AC-11 离职清理普通绑定与全部委派并推进版本、AC-12 返聘不恢复旧绑定/委派/旧会话、AC-14 待归属保留可复核且澄清后不复活旧会话、AC-13 已证旧任职通知仅审计`、`internal/module/admin/service_test.go:1960 Test_ApplyQualification_AuditOrdering：AC-48 权威状态先提交后审计、审计失败不回滚停用/离职/撤销/资料同步结果`、`internal/module/admin/service_test.go:2108、2226、2295：SQLite 进程内适配层测试验证账号插入/更新、成员与委派删除、委派版本推进、内置组绑定插入与审计写入`、`.superpowers/sdd/gin-admin-backend/task-2.2/test-output.txt：10 个顶层测试、31 个子测试 PASS，0 FAIL，0 SKIP，退出码 0`。
+- **行为证据**：命令 `go test -mod=readonly -count=1 ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.2/package-test-output.txt：输出 ok platform-admin/internal/module/admin，受影响包既有与新增测试通过`。
+- **行为证据**：命令 `go vet ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.2/vet-output.txt：无诊断输出，受影响包静态检查通过`。
+- **行为证据**：命令 `gofmt -l internal/module/admin/service.go internal/module/admin/service_test.go`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.2/gofmt-output.txt：空输出，两个手写 Go 文件均无列出路径`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.2/rulecheck-output.txt：rulecheck: 通过；导出声明文档注释、结构体字段注释与 gofmt 检查通过`。
+- **行为证据**：命令 `openspec status --change gin-admin-backend --json`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.2/openspec-status.json：changeRoot 为 E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend，与派发资料一致`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.2/workflow-check.txt：使用 DSH bundled Python 3.12.14 运行，退出码 0，输出 Workflow structure check: OK；注明 Implementation anchors not checked，不构成验收或独立复核`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend --task 2.2 --base ba1afaee852dafe9dcaae550a0a66123e7eb42df --id-only`；退出码 0；证据位置 `使用 DSH bundled Python 3.12.14 运行；定向验证前后各运行一次 --id-only，两次均输出 tree:0474611c4cceba8436fba8ce26e80ab7532f3f72（snapshot-before.txt、snapshot-after.txt）；固定 base 为 ba1afaee852dafe9dcaae550a0a66123e7eb42df`。
+- **行为证据**：命令 `git status --short --untracked-files=all`；退出码 0；证据位置 `仅显示 ?? internal/module/admin/service.go 与 ?? internal/module/admin/service_test.go；本实现者未暂存、未提交、未勾选；未修改 store.go、迁移或生成物`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-2-2`
+  - 复核者：`review-2-2`
+  - 复核候选：`tree:0474611c4cceba8436fba8ce26e80ab7532f3f72`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.4.8 | 待复核 | - |
-  | 项目规范 §3.4.9 | 待复核 | - |
-  | 项目规范 §3.4.10 | 待复核 | - |
-  | 代码规范 §6.4.3 | 待复核 | - |
-  | 代码规范 §8.1.3 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 代码规范 §10.1.2 | 待复核 | - |
-  | 测试规范 §2.3 | 待复核 | - |
-  | 测试规范 §5.1 | 待复核 | - |
-  | 测试规范 §5.2 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.4 | 通过 | `service.go:106-122` 归一化证据/IDirectory，缺失不伪造否定；`:1160-1176` 使用方接口；`:1178-1320` 写入规则留在 admin |
+  | 项目规范 §3.4.8 | 通过 | 仅 admin 包 service.go/service_test.go；无 init/跨模块私有实现；状态写原语与 SQL 均包内且租户限定 |
+  | 项目规范 §3.4.9 | 通过 | 权威资格/状态/代次/关系规则均在 admin；IDirectory 由业务模块定义 |
+  | 项目规范 §3.4.10 | 通过 | IDirectory/IQualificationStateWriter 由使用方定义，仅传必要结构和结果；无跨模块表键访问 |
+  | 代码规范 §6.4.3 | 通过 | `service.go:226-233` 目录错误 `%w` 包装并映射 QUALIFICATION_UNAVAILABLE；`:215,273` nil ctx 兜底；测试断言错误链且不建号/不审计 |
+  | 代码规范 §8.1.3 | 通过 | 数据库/I/O 入口 ctx 首参（`service.go:211-214,260-273,311-347,1202-1320`），不存 context，无 Background/TODO |
+  | 代码规范 §9.3 | 通过 | SQL 参数化（`service.go:1207,1233-1300`）；`:360-373` 校验租户/主体；`:907-961` 审计白名单；无硬编码密钥 |
+  | 代码规范 §10.1.2 | 通过 | IDirectory/IQualificationStateWriter 为 admin 使用方小接口（`service.go:117-122,1162-1176`），生产/测试实现编译期断言 |
+  | 测试规范 §2.3 | 通过 | AC-01/02/04/05 `service_test.go:673-883`、AC-06 `:1118-1203`、AC-09～14 `:1206-1956`、AC-18～21 `:886-1114`、AC-48 `:1960-2105`；拒绝断言无写入/无审计/无清绑定，10 顶层/31 子测试 PASS |
+  | 测试规范 §5.1 | 通过 | 31 子测试含 `[BR-xx/AC-xx]`；受控时钟与确定 ID，公开入口驱动；`:1475-1521` 并发新事实；无真实时钟/Sleep |
+  | 测试规范 §5.2 | 通过 | 仅进程内 serviceTestDirectory/serviceTestTx/serviceTestFake 与内存 SQLite（`service_test.go:211-446,2108-2378`），无真实外部服务 |
+  | 测试规范 §5.3 | 通过 | 精确断言状态/代次/版本/动作/调用序列（`:1978-1998,1715-1723`）；拒绝断言副作用（`:1224-1227,1259-1262,2016-2046`）；helper 标 t.Helper，got/want |
+
+- **复核结论**：`review-2-2` 独立复核通过；账号资格、资料同步、离职返聘、待归属、超管代次、幂等/陈旧证据及自动止损独立审计均满足；真实 MySQL/飞书、会话签发及待归属复核索引留给后续任务。
 
 ### Task 2.3: 实现拒旧凭证和恢复证据的业务安全门
 
