@@ -133,23 +133,23 @@
 
 **依赖与前置条件：** 1.1 完成。归一化和约束可用合成参数先实现；Q-08～Q-11、Q-13 只限制对应生产字段、有效的默认值及样例说明，未确认不填真实配置、不把示例当发布参数。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 1.2 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 按设计为 YAML、环境注入、区分 HTTP/TLS 与 BFF 保护、数据源和 admin 片段定义入口；每个配置项归一化后再校验；直接构造场景也验证。模块不反向引用公共加载器。
   - 添加可验证的本地配置样例；敏感配置只保留占位引用，校验错误不泄漏值；测试小于/等于/超过有界参数、缺依赖和双入口语义。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -count=1 -run '^Test_(Load|Validate|ParseOptions)_' ./internal/config ./internal/module/admin`
   Expected: 验证有效加载、可省项归一化、直接构造校验和含秘密错误脱敏；非法预算无装配调用。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/config/config.go internal/config/config_test.go internal/module/admin/options.go internal/module/admin/options_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.2` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.2` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -158,24 +158,32 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -count=1 -run '^Test_(Load|Validate|ParseOptions)_' ./internal/config ./internal/module/admin`；退出码 0；证据位置 `修复轮 1 在 tree:0da4e5ef24b05e43e2dcb74ff3796e0453dad377 上重跑；退出码 0；internal/config 与 internal/module/admin 的 9 个顶层测试函数及全部子测试 PASS，无 SKIP`、`internal/config/config_test.go:119 requireUnknownError：断言 errors.As 为 *uerror.UError、GetCode() 等于 int32(packet.ErrorCode_UNKNOWN)，并断言消息包含指定片段`、`internal/config/config_test.go:138 Test_Load_ExampleConfig：本地样例加载与 admin 原始片段类型`、`internal/config/config_test.go:171 Test_Load_NormalizesOptionalFields：可省项归一化、Validate 不回填、直接构造未归一化拒绝`、`internal/config/config_test.go:228 Test_Load_AppliesEnvironment：ADMIN_BACKEND_ 覆盖公共字段与 admin 片段`、`internal/config/config_test.go:266 Test_Validate_DirectConstruction：HTTPS/mTLS/密钥引用/容量/Redis/MySQL/admin 缺依赖与错误脱敏`、`internal/config/config_test.go:452 Test_Load_Errors：缺文件与 YAML 语法错误子测试均调用 requireUnknownError 并断言消息含读取配置文件失败；非法容量、缺 CA、未知项与非法时长脱敏通过`、`internal/module/admin/options_test.go:77 Test_ParseOptions_Valid：预算小于与等于 15 分钟上限、重试最坏耗时不超过批次超时`、`internal/module/admin/options_test.go:171 Test_ParseOptions_RejectsInvalid：预算超过 15 分钟、缺依赖、未知项、错误脱敏`、`internal/module/admin/options_test.go:340 Test_Validate_DirectOptions：直接构造 Options 校验`、`internal/module/admin/options_test.go:412 Test_ParseOptions_InvalidBudgetDoesNotReachAssembly：非法预算分支调用 requireOptionsError 断言 *uerror.UError、UNKNOWN 码与 admin.review.budget 字段；装配回调非法预算 0 次、合法预算 1 次`。
+- **行为证据**：命令 `gofmt -l internal/config/config.go internal/config/config_test.go internal/module/admin/options.go internal/module/admin/options_test.go`；退出码 0；证据位置 `修复轮 1 重跑；输出为空（0 个文件被列出）；4 个手写 Go 文件全部符合 gofmt`。
+- **行为证据**：命令 `go vet ./internal/config ./internal/module/admin`；退出码 0；证据位置 `修复轮 1 重跑；exit 0，无输出；覆盖两个受影响包`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `修复轮 1 重跑；rulecheck: 通过；导出声明文档注释、结构体字段注释与 gofmt 检查均通过`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `修复轮 1 重跑；Workflow structure check: OK；changeRoot E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend；仅结构检查，未检查 implementation anchors，不构成验收或独立复核`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir "E:\project\src\refactor-gin-admin-backend\openspec\changes\gin-admin-backend" --task 1.2 --base bcedf33b503fa091af66dfe4ff81d53b5c289516 --id-only`；退出码 0；证据位置 `修复轮 1 定向验证前后两次均输出 tree:0da4e5ef24b05e43e2dcb74ff3796e0453dad377；固定 base bcedf33b503fa091af66dfe4ff81d53b5c289516；两次 ID 一致`。
+- **行为证据**：命令 `git status --short --untracked-files=all`；退出码 0；证据位置 `本轮实现者只改 internal/config/config_test.go、internal/module/admin/options_test.go 与 implementer-result.json；状态另含 M go.mod、M go.sum、M openspec/changes/gin-admin-backend/tasks.md（主执行者回填）及 5 个新增任务文件；无本实现者范围外改动`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待独立复核时记录
-  - 复核候选：尚未生成
+  - 实现者：`implement-1-2`
+  - 复核者：`review-1-2`
+  - 复核候选：`tree:0da4e5ef24b05e43e2dcb74ff3796e0453dad377`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 项目规范 §3.8.8 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 项目规范 §3.9 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 项目规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 代码规范 §3.1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 代码规范 §6.5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.1 | 通过 | `internal/config/config.go:104-130,412-427` 使用 Viper YAML/ADMIN_BACKEND_ 覆盖，先归一化后 Validate；`internal/module/admin/options.go:45-73` 自行解析；无包级可变状态/init，示例标明合成参数 |
+  | 项目规范 §1.4 | 通过 | `config.go:7-17`、`options.go:3-12` 只依赖标准库、viper、framework/packet、pkg/uerror，不读取业务持久化模型；无新增基础设施适配依赖 |
+  | 项目规范 §3.8.8 | 通过 | config 不引用业务模块、admin 不 import config；公共 Load/Validate 与模块私有片段分离（`config.go:104-154,399-410`、`options.go:45-73`） |
+  | 项目规范 §3.9 | 通过 | `configs/local/config.example.yaml:1-4` 明确合成非发布参数，凭据仅为 env: 引用（24-25,32,42,49-51）；`go mod tidy -diff` 退出 0、`go mod verify` 通过 |
+  | 项目规范 §4.1 | 通过 | `go list -deps ./internal/config` 模块内仅依赖 framework/packet、pkg/uerror；无业务模块或 internal/shared 存储子包导入 |
+  | 代码规范 §3.1.1 | 通过 | rulecheck 退出 0；导出声明及新 helper 有名称开头的文档注释（`config.go:25,28,102-103,132-133`、`options.go:16-18,24,33,43-44,75-76`、`config_test.go:118-135`） |
+  | 代码规范 §6.5.2 | 通过 | 错误只含字段路径/通用原因（`config.go:677-679`、`options.go:374-376`），脱敏断言见 `config_test.go:107-116,319-341,482-486`、`options_test.go:270-298,307-320,379-385` |
+  | 代码规范 §9.3 | 通过 | 外部输入先验类型/格式/边界（`config.go:203-317,433-654`、`options.go:109-356`）；密钥仅 env:/file: 引用，无硬编码凭据 |
+  | 测试规范 §5.1 | 通过 | 正常/边界/异常覆盖见 `config_test.go:138-486`、`options_test.go:77-469`；预算小于/等于/大于 15 分钟、零重试、容量 0/负、缺依赖、双入口，表驱动并标 t.Helper；测试无真实外部 I/O |
+  | 测试规范 §5.3 | 通过 | 修复轮 1 已断言 UError 类型、UNKNOWN 错误码及消息片段；`config_test.go:453-461`、`options_test.go:454-462` 不再只判是否出错，拒绝时装配回调 0 次断言保留 |
+
+- **复核结论**：`review-1-2` 独立复审通过；修复轮 1 已消除三组测试断言不足，候选标识一致。
 
 ### Task 1.3: 定义后台持久化模型和初始迁移
 

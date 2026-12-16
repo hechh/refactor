@@ -1,0 +1,58 @@
+# 本地配置样例：仅用于验证分组、归一化与约束，不是生产发布参数。
+# 密钥、DSN 等敏感值只写 env:<变量名> 或 file:<路径> 引用，不写入明文；
+# 可用 ADMIN_BACKEND_ 前缀的环境变量覆盖同名键（把键路径的点号换成下划线）。
+# Q-08～Q-13 确认前，下列数值与超时都是合成示例，不得当作生产默认值。
+http:
+  listen_addr: "127.0.0.1:18443"
+  tls:
+    cert_file: "configs/local/tls/admin.example.crt"
+    key_file: "configs/local/tls/admin.example.key"
+  read_header_timeout: 3s
+  read_timeout: 15s
+  write_timeout: 15s
+  idle_timeout: 60s
+  shutdown_timeout: 15s
+  max_header_bytes: 16384
+  max_body_bytes: 1048576
+  max_response_bytes: 1048576
+  rate_limit:
+    requests: 60
+    window: 1m
+bff:
+  time_window: 2m
+  nonce_retention: 4m
+  encryption_key_ref: "env:ADMIN_BACKEND_BFF_ENCRYPTION_KEY"
+  signature_key_ref: "env:ADMIN_BACKEND_BFF_SIGNATURE_KEY"
+  # 可省项：上一代密钥引用仅在轮换过渡期填写；此处省略表示不启用。
+  mtls:
+    required: false
+    # required 为 true 时必须填写 client_ca_file；默认不强制 mTLS。
+mysql:
+  name: "admin"
+  dsn_ref: "env:ADMIN_BACKEND_MYSQL_DSN"
+  timeout: 3s
+  max_open_conns: 16
+  max_idle_conns: 8
+  conn_max_lifetime: 30m
+  conn_max_idle_time: 5m
+redis:
+  name: "admin"
+  addr: "127.0.0.1:16379"
+  username: ""
+  password_ref: "env:ADMIN_BACKEND_REDIS_PASSWORD"
+  db: 0
+  timeout: 2s
+admin:
+  feishu:
+    tenant_key: "tenant_synthetic_example"
+    app_id: "cli_synthetic_example"
+    app_secret_ref: "env:ADMIN_BACKEND_FEISHU_APP_SECRET"
+    verification_token_ref: "env:ADMIN_BACKEND_FEISHU_VERIFICATION_TOKEN"
+    encrypt_key_ref: "env:ADMIN_BACKEND_FEISHU_ENCRYPT_KEY"
+  review:
+    batch_size: 100
+    batch_timeout: 30s
+    query_timeout: 5s
+    retry_limit: 2
+    retry_interval: 1s
+    budget: 10m
