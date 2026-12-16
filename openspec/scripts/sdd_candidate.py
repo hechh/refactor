@@ -27,17 +27,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+# Keep checks from creating untracked files in the task worktree.
+sys.dont_write_bytecode = True
+from workflow_task import RUN_COMMAND_RE, TaskBlock, iter_task_blocks, mask_fenced_code
+
 
 TREE_CANDIDATE_RE = re.compile(r"^tree:([0-9a-f]{40}|[0-9a-f]{64})$")
-TASK_BLOCK_RE = re.compile(
-    r"^### Task ([A-Za-z0-9.]+):[^\r\n]*\r?\n(.*?)(?=^### Task |^## |\Z)",
-    re.MULTILINE | re.DOTALL,
-)
 PLACEHOLDER_RE = re.compile(r"\{\{([A-Z_]+)\}\}")
-TASK_RE = re.compile(
-    r"^### Task ([A-Za-z0-9.]+):[^\r\n]*\r?\n(.*?)(?=^### Task |\Z)",
-    re.MULTILINE | re.DOTALL,
-)
 TASK_FILES_RE = re.compile(
     r"^[ \t]*\*\*Files:\*\*[ \t]*\r?\n(.*?)(?=^[ \t]*\*\*(?:规范条款：|Interfaces:)\*\*|\Z)",
     re.MULTILINE | re.DOTALL,
@@ -101,12 +97,7 @@ def validate_task_path(raw: str) -> str:
 
 
 def parse_task_files(tasks_text: str, task_id: str) -> TaskDeclarations:
-    matches = list(TASK_RE.finditer(tasks_text))
-    selected = [match for match in matches if match.group(1) == task_id]
-    if len(selected) != 1:
-        available = ", ".join(match.group(1) for match in matches) or "无"
-        raise CandidateError(f"未找到唯一的 Task {task_id}；可用任务: {available}")
-    files_matches = TASK_FILES_RE.findall(selected[0].group(2))
+    files_matches = TASK_FILES_RE.findall(find_task_block(tasks_text, task_id).body)
     if not files_matches:
         raise CandidateError(f"Task {task_id} 缺少 **Files:** 块")
 
@@ -295,11 +286,11 @@ def dispatch_stage(change_dir: Path) -> str:
     )
 
 
-def find_task_block(tasks_text: str, task_id: str) -> re.Match[str]:
-    matches = list(TASK_BLOCK_RE.finditer(tasks_text))
-    selected = [match for match in matches if match.group(1) == task_id]
+def find_task_block(tasks_text: str, task_id: str) -> TaskBlock:
+    matches = list(iter_task_blocks(tasks_text))
+    selected = [match for match in matches if match.task_id == task_id]
     if len(selected) != 1:
-        available = ", ".join(match.group(1) for match in matches) or "无"
+        available = ", ".join(match.task_id for match in matches) or "无"
         raise CandidateError(f"未找到唯一的 Task {task_id}；可用任务: {available}")
     return selected[0]
 
@@ -307,7 +298,7 @@ def find_task_block(tasks_text: str, task_id: str) -> re.Match[str]:
 def extract_run_expectations(task_block: str) -> str:
     lines = [
         line.strip()
-        for line in task_block.splitlines()
+        for line in strip_comments(task_block).splitlines()
         if re.match(r"^(?:Run|Expected):", line.strip())
     ]
     if not lines:
@@ -316,17 +307,8 @@ def extract_run_expectations(task_block: str) -> str:
 
 
 def extract_run_commands(task_block: str) -> List[str]:
-    commands: List[str] = []
-    for line in task_block.splitlines():
-        match = re.match(r"^\s*Run:\s*(.+?)\s*$", line)
-        if not match:
-            continue
-        raw = match.group(1).strip()
-        code_spans = CODESPAN_RE.findall(raw)
-        command = code_spans[0] if code_spans else raw
-        if command and not re.search(r"<[^<>]+>", command):
-            commands.append(command)
-    return commands
+    commands = (run.strip() for run in RUN_COMMAND_RE.findall(strip_comments(task_block)))
+    return [command for command in commands if command and not re.search(r"[<>]", command)]
 
 
 def markdown_code(text: str) -> str:
@@ -588,7 +570,7 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
     change_dir, change_rel = resolve_change_dir(repo, args.change_dir)
     tasks_text = (change_dir / "tasks.md").read_text(encoding="utf-8-sig")
     match = find_task_block(tasks_text, args.task)
-    task_block = match.group(0).rstrip("\n")
+    task_block = match.text.rstrip("\n")
     stage = dispatch_stage(change_dir)
     values: Dict[str, str] = {
         "WORKDIR": str(repo),
@@ -605,7 +587,6 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
         template_path = repo / ".agents" / "skills" / "openspec-sdd-enterprise" / "implementer-prompt.md"
         task_dir = task_scratch_dir(repo, change_dir, args.task)
         result_path = task_dir / "implementer-result.json"
-        report_path = task_dir / "implementer-report.md"
         default_out = task_dir / "dispatch-implementer.md"
         identify = (
             'python -X utf8 openspec/scripts/sdd_candidate.py snapshot '
@@ -614,23 +595,17 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
         values.update(
             {
                 "RUN_AND_EXPECTED": (
-                    f"{extract_run_expectations(task_block)}\n\n"
+                    f"{extract_run_expectations(match.body)}\n\n"
                     f"在定向验证前后，用同一任务基线运行 {markdown_code(identify)} 计算受测候选 ID。"
                     "如使用显式基线，两次都追加同一个 `--base`。如发现候选范围外改动，在隔离的工作树验证。"
                     "使用已生成的 `implementer-result.json` 骨架，保留其中的 `candidate` 字段；"
                     "两次 ID 一致时填入实际受测的 ID。若代码或测试输入变化，重新验证受影响项。"
                     "不要把主执行者事后生成的 ID 填进旧结果。"
                 ),
-                "REPORT_PATH": str(report_path),
                 "RESULT_PATH": str(result_path),
             }
         )
-        result.update(
-            {
-                "result": str(result_path),
-                "report": str(report_path),
-            }
-        )
+        result["result"] = str(result_path)
     else:
         if not args.manifest:
             raise CandidateError("reviewer 派发需要 --manifest（由 snapshot 返回）。")
@@ -662,7 +637,7 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
         values.update(
             {
                 "RUN_AND_EXPECTED": (
-                    f"{extract_run_expectations(task_block)}\n\n"
+                    f"{extract_run_expectations(match.body)}\n\n"
                     f"在复核回报中注明实际复核的候选 {markdown_code(candidate)}。"
                     "主执行者在回填复核结论前核对该 ID 与当前任务记录一致。"
                 ),
@@ -687,7 +662,7 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
 
     if args.role == "implementer":
         result["template_created"] = write_result_template(
-            Path(str(result["result"])), args.task, extract_run_commands(task_block)
+            Path(str(result["result"])), args.task, extract_run_commands(match.body)
         )
 
     out_path = Path(args.out).resolve() if args.out else default_out
@@ -713,7 +688,7 @@ def record_field_pattern(label: str) -> re.Pattern[str]:
 
 
 def recorded_task_candidate(task_block: str, task_id: str) -> str:
-    fields = list(record_field_pattern("复核候选").finditer(strip_comments(task_block)))
+    fields = list(record_field_pattern("复核候选").finditer(strip_comments(mask_fenced_code(task_block))))
     if len(fields) != 1:
         raise CandidateError(f"Task {task_id} 的规范证据缺少唯一的复核候选字段。")
     return fields[0].group(2).strip().strip("`").strip()
@@ -725,7 +700,7 @@ def has_review_value(value: str) -> bool:
 
 
 def has_review_evidence(task_block: str) -> bool:
-    block = strip_comments(task_block)
+    block = strip_comments(mask_fenced_code(task_block))
     if re.search(r"^[ \t]*-[ \t]+\[[xX]\][ \t]+\*\*Step [34][：:]", block, re.MULTILINE):
         return True
 
@@ -766,7 +741,7 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
     newline = "\r\n" if "\r\n" in decoded else "\n"
     text = decoded.replace("\r\n", "\n")
     match = find_task_block(text, args.task)
-    original_block = match.group(0)
+    original_block = match.text
     previous_candidate = recorded_task_candidate(original_block, args.task)
     if previous_candidate != candidate and has_review_evidence(original_block):
         raise CandidateError(
@@ -827,7 +802,10 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
     core = original_block[: len(original_block) - len(trailing)]
     lines = core.split("\n")
     behavior_pattern = re.compile(r"^([ \t]*-[ \t]*)\*\*行为证据\*\*[：:]")
-    positions = [index for index, line in enumerate(lines) if behavior_pattern.match(line)]
+    positions = [
+        index for index, line in enumerate(mask_fenced_code(core).split("\n"))
+        if behavior_pattern.match(line)
+    ]
     if not positions:
         raise CandidateError(f"Task {args.task} 缺少 **行为证据** 字段。")
     start = positions[0]
@@ -838,14 +816,13 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
     new_core = "\n".join(lines)
 
     for label, value in (("实现者", f"`{implementer}`"), ("复核候选", f"`{candidate}`")):
-        new_core, count = record_field_pattern(label).subn(
-            lambda field_match, replacement=value: field_match.group(1) + replacement,
-            new_core,
-        )
-        if count != 1:
+        fields = list(record_field_pattern(label).finditer(mask_fenced_code(new_core)))
+        if len(fields) != 1:
             raise CandidateError(f"Task {args.task} 的规范证据缺少唯一的 {label} 字段。")
+        field_match = fields[0]
+        new_core = new_core[:field_match.end(1)] + value + new_core[field_match.end():]
 
-    new_text = text[: match.start()] + new_core + trailing + text[match.end() :]
+    new_text = text[: match.start] + new_core + trailing + text[match.end :]
     encoded = new_text.replace("\n", newline)
     if has_bom:
         encoded = "\ufeff" + encoded

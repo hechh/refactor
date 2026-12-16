@@ -17,6 +17,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+# Keep checks from creating untracked files in the task worktree.
+sys.dont_write_bytecode = True
+from workflow_task import RUN_COMMAND_RE, TaskBlock, iter_task_blocks
+
 
 SKELETON_RE = re.compile(
     r"^[ \t]*<!-- workflow-skeleton -->\r?\n(.*?)^[ \t]*<!-- /workflow-skeleton -->[ \t]*\r?$",
@@ -35,10 +39,6 @@ DESIGN_REVIEW_RE = re.compile(
     re.MULTILINE | re.DOTALL,
 )
 PATH_RE = re.compile(r"^[\w.-]+(?:/[\w.-]+)*/?$")
-TASK_RE = re.compile(
-    r"^### Task ([A-Za-z0-9.]+):[^\r\n]*\r?\n(.*?)(?=^### Task |\Z)",
-    re.MULTILINE | re.DOTALL,
-)
 TASK_FILES_RE = re.compile(
     r"^[ \t]*\*\*Files:\*\*[ \t]*\r?\n(.*?)(?=^[ \t]*\*\*(?:规范条款：|Interfaces:)\*\*|\Z)",
     re.MULTILINE | re.DOTALL,
@@ -53,7 +53,6 @@ NO_TEST_FILE_RE = re.compile(
     re.IGNORECASE,
 )
 REVIEW_RE = re.compile(r"^## Review Focus[ \t]*\r?\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
-RUN_RE = re.compile(r"^\s*Run:\s*`([^`]+)`", re.MULTILINE)
 CODESPAN_RE = re.compile(r"`([^`]+)`")
 FULL_GATE_SCRIPT_RE = re.compile(
     r"(?<![\w.-])(?:run-gates|run-workflow-gates|run-go-gates)\.sh\b",
@@ -1162,7 +1161,7 @@ def is_explicit_directory_path(relative: str) -> bool:
 
 
 def test_task_file_placement(
-    tasks: Sequence[re.Match[str]], design: str, failures: List[str]
+    tasks: Sequence[TaskBlock], design: str, failures: List[str]
 ) -> None:
     placement_paths: set[str] = set()
     attribution_paths: set[str] = set()
@@ -1182,7 +1181,7 @@ def test_task_file_placement(
     design_paths = placement_paths | attribution_paths
     task_write_paths: set[str] = set()
     for task in tasks:
-        for files in TASK_FILES_RE.findall(task.group(2)):
+        for files in TASK_FILES_RE.findall(task.body):
             for action, details in TASK_FILE_ENTRY_RE.findall(strip_comments(files)):
                 action_key = action.casefold()
                 if action_key not in TASK_WRITE_ACTIONS:
@@ -1194,19 +1193,19 @@ def test_task_file_placement(
                 if not paths and PATH_RE.fullmatch(details):
                     paths = [details]
                 if not paths:
-                    failures.append(f"Task {task.group(1)} Files must list a path for {action}.")
+                    failures.append(f"Task {task.task_id} Files must list a path for {action}.")
                 for raw in paths:
                     relative = raw.strip()
                     in_module = relative == "internal/module" or relative.startswith("internal/module/")
                     if in_module and is_explicit_directory_path(relative):
                         failures.append(
-                            f"Task {task.group(1)} Files must name a file within the business module: {relative!r}"
+                            f"Task {task.task_id} Files must name a file within the business module: {relative!r}"
                         )
                         continue
                     task_write_paths.add(relative)
                     eligible_paths = placement_paths if in_module else design_paths
                     if relative not in eligible_paths:
-                        message = f"Task {task.group(1)} Files path has no matching write entry in design.md: {relative!r}"
+                        message = f"Task {task.task_id} Files path has no matching write entry in design.md: {relative!r}"
                         if in_module:
                             message += " (list the file as a write in the placement table)"
                         failures.append(message)
@@ -1217,7 +1216,7 @@ def test_task_file_placement(
 
 
 def test_task_boundary_bindings(
-    tasks: Sequence[re.Match[str]],
+    tasks: Sequence[TaskBlock],
     skeleton: Sequence[Entry],
     bound_by_task: Dict[str, List[Tuple[str, str]]],
     failures: List[str],
@@ -1225,9 +1224,9 @@ def test_task_boundary_bindings(
     if not skeleton:
         return
     for task in tasks:
-        task_id = task.group(1)
+        task_id = task.task_id
         roles: set[str] = set()
-        for files in TASK_FILES_RE.findall(task.group(2)):
+        for files in TASK_FILES_RE.findall(task.body):
             for action, details in TASK_FILE_ENTRY_RE.findall(strip_comments(files)):
                 action_key = action.casefold()
                 if action_key not in TASK_WRITE_ACTIONS:
@@ -1318,19 +1317,19 @@ def test_plan_format(
         if not bullets:
             failures.append("tasks.md Review Focus must contain at least one concrete item.")
 
-    tasks = list(TASK_RE.finditer(text))
+    tasks = list(iter_task_blocks(text))
     if not tasks:
         failures.append('tasks.md must contain at least one "### Task <id>: <name>" section.')
         return
     if plan_version == "v2" and any(
-        re.search(r"^\s*- \[ \]", task.group(2), re.MULTILINE) for task in tasks
+        re.search(r"^\s*- \[ \]", task.body, re.MULTILINE) for task in tasks
     ):
         failures.append(
             "tasks.md uses legacy plan-format v2 with incomplete tasks; new changes must use plan-format v3."
         )
     all_tasks_checked = all(
-        not re.search(r"^\s*- \[ \]", task.group(2), re.MULTILINE)
-        and bool(re.search(r"^\s*- \[x\]", task.group(2), re.MULTILINE))
+        not re.search(r"^\s*- \[ \]", task.body, re.MULTILINE)
+        and bool(re.search(r"^\s*- \[x\]", task.body, re.MULTILINE))
         for task in tasks
     )
     enforce_tree_candidate = tree_candidate_policy
@@ -1349,8 +1348,8 @@ def test_plan_format(
 
     bound_by_task: Dict[str, List[Tuple[str, str]]] = {}
     for task in tasks:
-        task_id = task.group(1)
-        block = task.group(2)
+        task_id = task.task_id
+        block = task.body
         bound: List[Tuple[str, str]] = []
         if "**Files:**" not in block:
             failures.append(f"Task {task_id} is missing **Files:**.")
@@ -1412,13 +1411,13 @@ def test_plan_format(
                         f"Task {task_id} 规范条款 must cite applicable clauses or state 不适用 for governance/docs changes."
                     )
 
-        runs = RUN_RE.findall(block)
+        runs = RUN_COMMAND_RE.findall(strip_comments(block))
         if not runs:
             failures.append(f"Task {task_id} has no executable Run: command.")
         else:
             concrete = False
             for command in runs:
-                command = re.sub(r"<!--.*?-->", "", command, flags=re.DOTALL).strip()
+                command = command.strip()
                 if command and not re.search(r"[<>]", command):
                     concrete = True
                     reason = full_scope_command_reason(command)
@@ -1432,7 +1431,7 @@ def test_plan_format(
 
         if not re.search(r"^\s*Expected:\s*\S", block, re.MULTILINE):
             failures.append(f"Task {task_id} has no Expected: line.")
-        if not re.search(r"^\s*git commit\b", block, re.MULTILINE):
+        if not re.search(r"^\s*git commit\b", task.text, re.MULTILINE):
             failures.append(f"Task {task_id} has no git commit step.")
 
         if re.search(r"^\s*- \[x\]", block, re.MULTILINE):
@@ -1785,8 +1784,58 @@ def run_self_test() -> int:
             "go test ./internal/module/example -run TestExample", command
         )
 
+    plan_with_run = selftest_plan("v3", clauses, rows, True)
+    run_line = "  Run: `go test ./internal/module/example -run TestExample`\n"
+    plan_without_run = plan_with_run.replace(run_line, "", 1)
+    adjacent_task = plan_with_run[plan_with_run.index("### Task 1.1:"):plan_with_run.index("## 验证")]
+    adjacent_task = adjacent_task.replace("### Task 1.1:", "### Task 1.2:", 1)
+
     cases = [
-        ("valid v3 checked", selftest_plan("v3", clauses, rows, True), [], True),
+        ("valid v3 checked", plan_with_run, [], True),
+        (
+            "literal headings in a fenced example stay in the task",
+            plan_with_run.replace(
+                run_line,
+                "```markdown\n## Example heading\n### Task 9.9: example\n```\n" + run_line,
+                1,
+            ),
+            [],
+            True,
+        ),
+        (
+            "fenced example Run is not a real command",
+            plan_without_run.replace(
+                "  Expected: 通过",
+                "```markdown\n### Task 9.9: example\n" + run_line + "```\n  Expected: 通过",
+                1,
+            ),
+            ["Task 1.1 has no executable Run: command."],
+            False,
+        ),
+        (
+            "adjacent task Run is outside the first task",
+            plan_without_run.replace("## 验证", adjacent_task + "## 验证", 1),
+            ["Task 1.1 has no executable Run: command."],
+            False,
+        ),
+        (
+            "next phase Run is outside the task",
+            plan_without_run.replace("## 验证", "## Phase 2\n\n" + run_line + "\n## 验证", 1),
+            ["Task 1.1 has no executable Run: command."],
+            False,
+        ),
+        (
+            "acceptance Run is outside the last task",
+            plan_without_run + "\n" + run_line,
+            ["Task 1.1 has no executable Run: command."],
+            False,
+        ),
+        (
+            "full command in acceptance is allowed",
+            plan_with_run + "\n  Run: `go test ./...`\n",
+            [],
+            True,
+        ),
         (
             "full go test rejected",
             with_run("go test ./..."),
@@ -2343,7 +2392,7 @@ def run_self_test() -> int:
     ]
     for name, files_text, refs, expected, should_pass in boundary_cases:
         task_text = selftest_plan("v3", ["项目规范 §3.4.9"], [], False, files=files_text)
-        tasks = list(TASK_RE.finditer(task_text))
+        tasks = list(iter_task_blocks(task_text))
         actual = []
         test_task_boundary_bindings(tasks, skeleton, {"1.1": refs}, actual)
         if should_pass and actual:
@@ -2569,8 +2618,6 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--change-dir", dest="change_dir", help="OpenSpec change directory to inspect.")
-    # Older callers can keep passing these flags for the same structure check.
-    parser.add_argument("--before-propose", "--before-apply", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--require-acceptance",
         action="store_true",

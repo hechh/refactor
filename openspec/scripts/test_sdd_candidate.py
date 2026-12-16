@@ -460,6 +460,9 @@ class SddCandidateCase(unittest.TestCase):
         self.assertNotIn("{{", dispatch)
         self.assertIn(str(self.repo), dispatch)
         self.assertIn("目标阶段：`治理`", dispatch)
+        self.assertIn("implementer-result.json", dispatch)
+        self.assertNotIn("implementer-report.md", dispatch)
+        self.assertNotIn("report", data)
         result_data = json.loads(Path(data["result"]).read_text(encoding="utf-8"))
         self.assertEqual(result_data["task"], "1.1")
         self.assertEqual(result_data["candidate"], "")
@@ -469,6 +472,56 @@ class SddCandidateCase(unittest.TestCase):
         )
         self.assertIsNone(result_data["commands"][0]["exit_code"])
         self.assertEqual(result_data["commands"][0]["evidence"], [])
+
+    def test_snapshot_excludes_files_from_phase_and_verification_sections(self) -> None:
+        tasks = task_document(["- Modify: `src/a.txt`"])
+        tasks = tasks.replace(
+            "**Files:**",
+            "```markdown\n## Example heading\n### Task 9.9: example\n"
+            "**Files:**\n- Modify: `other/keep.txt`\n```\n\n**Files:**",
+            1,
+        )
+        for heading in ("## Phase 2", "## 验证"):
+            with self.subTest(heading=heading):
+                self.write(
+                    "openspec/changes/demo/tasks.md",
+                    tasks + f"\n{heading}\n\n**Files:**\n- Modify: `other/keep.txt`\n",
+                )
+                snapshot = self.snapshot()
+                manifest = json.loads(Path(snapshot["manifest"]).read_text(encoding="utf-8"))
+                self.assertEqual(manifest["declared_paths"], ["src/a.txt"])
+                self.assertFalse((Path(snapshot["snapshot"]) / "other/keep.txt").exists())
+
+    def test_dispatch_does_not_borrow_run_from_later_sections(self) -> None:
+        tasks = task_document(["- Modify: `src/a.txt`"])
+        tasks += (
+            "\n```markdown\n### Task 9.9: example\n  Run: `echo example`\n```\n"
+            "\n## Phase 2\n\n"
+            "  Run: `echo phase`\n"
+            "### Task 2.1: another task\n\n"
+            "  Run: `echo another-task`\n"
+            "\n## 验证\n\n"
+            "  Run: `echo verification`\n"
+        )
+        self.write("openspec/changes/demo/tasks.md", tasks)
+        result = self.run_tool(
+            "dispatch",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--role",
+            "implementer",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        dispatch = Path(data["dispatch"]).read_text(encoding="utf-8")
+        self.assertIn("### Task 9.9: example", dispatch)
+        for command in ("echo phase", "echo another-task", "echo verification"):
+            self.assertNotIn(command, dispatch)
+        result_data = json.loads(Path(data["result"]).read_text(encoding="utf-8"))
+        self.assertEqual(result_data["commands"], [])
 
     def test_dispatch_reviewer_requires_manifest_and_renders_candidate_paths(self) -> None:
         self.write(

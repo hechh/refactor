@@ -26,15 +26,10 @@ Explore 讨论
 
 ## 2. 前置约定
 
-- 所有检查命令从仓库根 `D:\project\src\platform-admin` 执行。
-- `<change-name>` 使用 kebab-case，与 `openspec/changes/<change-name>/` 对应。
-- 新变更优先显式使用企业 Schema：
-  ```powershell
-  openspec new change <change-name> --schema openspec-ddd-enterprise
-  ```
-- 当前仓库 Schema：`openspec-ddd-enterprise`，模板位于 `openspec/schemas/openspec-ddd-enterprise/templates/`。
-- 创建后立即在 `.openspec.yaml` 写入 `x-change-type: code | governance | docs`；它是变更类型的唯一来源，检查器据此在 `tasks.md` 生成前执行代码设计门禁。旧的 `tasks.md` 类型标记不再生效，已有变更须先补齐该字段。
-- 不要把与本次工作无关的既有暂存修改混入候选或提交，不要使用 `git add -A` 清扫工作区。
+- 从当前工作树的 Git 根目录运行命令，可用 `git rev-parse --show-toplevel` 定位。
+- 先复用目标变更。需要保存制品且变更尚未创建时，运行 `openspec new change <change-name>`。名称使用 kebab-case，默认使用项目配置中的 `openspec-ddd-enterprise` Schema。
+- 创建后立即在 `openspec/changes/<change-name>/.openspec.yaml` 填写 `x-change-type`，取值为 `code`、`governance` 或 `docs`。结构检查据此在生成 `tasks.md` 前核对代码变更的设计。
+- 只将本任务声明的改动纳入候选和提交，使用明确的文件路径。
 
 ## 3. 各阶段怎么用
 
@@ -48,12 +43,6 @@ Explore 讨论
 使用 openspec-explore 和我讨论 <需求>。
 现在进入 REQ_ANALYSIS，按仓库规范先核实现状，再一起澄清需求。
 讨论结论整理到当前变更的 01-requirements-baseline.md。
-```
-
-如果变更还不存在，先在确认要保存制品后创建脚手架：
-
-```powershell
-openspec new change <change-name> --schema openspec-ddd-enterprise
 ```
 
 `REQ_ANALYSIS` 的加载规则与产出：
@@ -106,7 +95,7 @@ design 同时保留放置决议表和归属裁决块，按编号引用需求基�
 - **放置决议表**：回答“这个产物是什么角色、落到哪个具体路径、依据什么规则”。
 - **归属裁决**：回答“每条需求/规则归哪个业务模块或平台角色、是否有代码变更、复核状态如何”。
 
-归属裁决单位是**业务模块**（`internal/module/<业务模块>/`）或实际平台角色，不是“功能模块”、页面、接口或用例。若一个功能跨多个业务模块，必须逐模块裁决；只读依赖模块写「无代码变更」。纯底座变更写 `affected-modules: 无`，角色列填实际骨架角色；纯治理/文档变更按占位行处理。
+归属裁决单位是**业务模块**（`internal/module/<业务模块>/`）或实际平台角色，不是“功能模块”、页面、接口或用例。若一个功能跨多个业务模块，必须逐模块裁决；只读依赖模块写「无代码变更」。纯底座代码变更是否可写 `affected-modules: 无`，以及共享路径涉及的只读业务模块如何登记，见[设计模板 §3.4](schemas/openspec-ddd-enterprise/templates/design.md#34-归属裁决module-attribution)。纯治理和文档变更按占位行处理。
 
 `tasks.md` 顶部必须有（变更类型由 `.openspec.yaml` 的 `x-change-type` 声明，不写入 `tasks.md`）：
 
@@ -136,12 +125,11 @@ python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/
 
 ```powershell
 openspec status --change <change-name> --json
-python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/<change-name>
-openspec schema validate openspec-ddd-enterprise
+python -X utf8 openspec/scripts/check-workflow.py --change-dir <changeRoot>
 openspec validate <change-name> --strict
 ```
 
-`status`、结构检查和 strict 校验通过只代表制品结构可用，不代表正式验收通过。
+从 `status` 的输出取 `changeRoot`。Schema 校验由工作流自检执行。改变 Schema 或模板时也可单独运行 `openspec schema validate openspec-ddd-enterprise`。正式验收另见第 5 节。
 
 ## 4. 用 SDD 执行提案
 
@@ -205,11 +193,11 @@ python -X utf8 openspec/scripts/sdd_candidate.py dispatch `
   --manifest .superpowers/sdd/<change-name>/task-<TaskID>/candidate-<short>/manifest.json
 ```
 
-`dispatch` 从 `tasks.md` 提取完整 Task 块并填充提示模板，生成实现者和审查者的派发文件。定向验证前后，按派发说明用同一任务基线运行 `snapshot --id-only`。该命令检查受测工作树中的已跟踪文件与非忽略新增文件是否与候选一致，允许本变更记录和执行草稿发生变化。若出现候选范围外的代码或测试输入改动，先隔离再验证。两次 ID 一致时，将它和实际命令、退出码及证据位置填入生成的 `implementer-result.json` 骨架中的相应字段。
+定向验证前后，按派发说明用同一任务基线运行 `snapshot --id-only`。该命令检查受测工作树中的已跟踪文件与非忽略新增文件是否与候选一致，允许本变更记录和执行草稿发生变化。若出现候选范围外的代码或测试输入改动，先隔离再验证。两次 ID 一致时，将它和实际命令、退出码及证据位置填入生成的 `implementer-result.json` 骨架。交接时简报状态和仍待处理的问题，命令结果以 JSON 为准。
 
 `record` 核对实现结果中的 `candidate` 与审查快照一致后，回填复核候选、实现者和行为证据。候选变化后，若仍留有复核者、逐条复核证据或复核/提交勾选，脚本会拒绝回填。由主执行者先撤回失效证据，再为新候选记录结果并送审。历史实现结果缺少 `candidate` 时，重新取得与当前候选匹配的验证结果。
 
-任务内 Step 2 执行受影响测试或定向检查；Step 3 先核对 Step 2 的结果，仅后续改动影响时才重跑，并完成当前变更结构/落位检查及改动文件或包的适用规则，不逐任务运行 `run-gates.sh`、`run-workflow-gates.sh`、全量 `go vet ./...` 或全量测试。全部任务收敛后进入 `VERIFICATION`，才运行一次本地全量门禁总入口 `bash openspec/scripts/run-gates.sh`（它已包含工作流自检，不要再前置 `run-workflow-gates.sh`）；CI 按分项执行全量检查。
+任务内 Step 2 执行受影响测试或定向检查。Step 3 核对 Step 2 的结果，仅在后续改动影响结果时重跑，并检查当前变更的结构、落位和改动路径的适用规则。全量检查在候选收敛后执行，见第 5 节。
 
 #### Step 0：写前读规
 
@@ -221,16 +209,7 @@ python -X utf8 openspec/scripts/sdd_candidate.py dispatch `
 
 #### 生成候选
 
-主执行者在实现者停下后运行：
-
-```powershell
-python -X utf8 openspec/scripts/sdd_candidate.py snapshot `
-  --change-dir openspec/changes/<change-name> `
-  --task <TaskID> `
-  --base <BASE>
-```
-
-可选 `--json` 获取机器可读结果。输出包含：
+`snapshot` 输出如下，可加 `--json` 获取机器可读结果。
 
 - 候选标识：`tree:<sha>`
 - 基线提交
@@ -259,7 +238,7 @@ python -X utf8 openspec/scripts/sdd_candidate.py snapshot `
 
 #### 回填证据与提交
 
-实现者完成后，主执行者先运行 `snapshot` 与 `record`：`record` 自动回填候选 ID（`复核候选`）、实现者标识以及行为证据（命令、退出码、证据位置），并保持未复核结论不变。复核通过后，主执行者回填由独立复核者逐条给出的 `复核者`（与实现者不同标识）、每条绑定叶子条款的结论与证据，并勾选任务；不得用脚本代写复核判断。
+复核通过后，主执行者核对回报中的候选 ID 与任务记录一致，再回填独立复核者的署名和逐条规范证据，并勾选任务。
 
 然后**只提交已复核的任务文件与本变更记录**。不要 `git add -A` 后直接 `git commit`。可先对新增文件做 intent-to-add，再用显式路径 `--only` 提交：
 
@@ -322,33 +301,21 @@ python -X utf8 openspec/scripts/sdd_candidate.py verify `
 - 规范项由非实现者独立复核并署名；无独立复核记「未验证」，不能判通过。
 - 验收报告模板见 `openspec/schemas/openspec-ddd-enterprise/templates/acceptance.md`。
 - 单元测试证据只是业务行为证据，不能单独给出正式验收结论。
-- 批次收敛后的正式验收运行一次 `bash openspec/scripts/run-gates.sh`，并通过 CI 分项取得全量检查结果；逐任务的任务内检查不能记为全量门禁通过，也不能替代正式验收。
 
 ### 5.2 验收检查命令
 
+运行 `openspec status --change <change-name> --json`，核对 `requirements-baseline`、`proposal`、`design`、`tasks` 均已完成，并取得 `changeRoot`。
+
+对本次变更运行一次验收结构检查。代码变更在该命令后加 `--require-implementation`，同时核对实现锚点。
+
 ```powershell
-# 正式验收的结构检查（含代码候选时追加 --require-implementation）
-python -X utf8 openspec/scripts/check-workflow.py `
-  --change-dir openspec/changes/<change-name> `
-  --require-acceptance
-
-# 代码候选再追加实现锚点检查
-python -X utf8 openspec/scripts/check-workflow.py `
-  --change-dir openspec/changes/<change-name> `
-  --require-acceptance --require-implementation
-
-# 批次收敛后的本地全量门禁总入口（已含工作流自检，不要再单独运行 run-workflow-gates.sh）
-bash openspec/scripts/run-gates.sh
-
-# 含 Go 业务模块时，按验收范围执行全量测试、竞态与构建（CI 同样分项执行）
-go test -race ./...
-go build ./...
-
-# OpenSpec 变更严格校验（Schema 校验已包含在工作流自检内）
+python -X utf8 openspec/scripts/check-workflow.py --change-dir <changeRoot> --require-acceptance
 openspec validate <change-name> --strict
 ```
 
-`bash openspec/scripts/run-gates.sh` 是本地全量门禁总入口：先调用不依赖 Go 的 `run-workflow-gates.sh`（规则检测器自检、`check-workflow.py --self-test`、`openspec schema validate openspec-ddd-enterprise` 和候选工具单测），存在 `go.mod` 时再通过 `run-go-gates.sh` 追加 `lint-rules.sh`、`go run ./openspec/scripts/rulecheck` 与 `go vet ./...`；无 `go.mod` 时只完成工作流自检并明确跳过 Go。调用总入口后不得再单独前置 `run-workflow-gates.sh` 或 `run-go-gates.sh`；它们仅是 CI 分项或单独排查的子入口。CI 分项运行工作流自检、Go 门禁、`go test -race ./...` 与 `go build ./...`，并按本次 diff 用 `python openspec/scripts/check_changed_changes.py --base <base> --head <head>` 校验改动涉及的活动 OpenSpec 变更目录。逐任务 Step 2 执行受影响测试或定向检查；Step 3 先核对 Step 2 结果，仅后续改动影响结果时才重跑，并完成当前变更的结构/落位与改动路径或受影响包的适用规则，不运行全量门禁或全量测试；全量门禁只在批次收敛后的验收和 CI 执行。脚本可自动探测 Python；Windows 上请用 Git Bash 执行，必要时可显式设置 `PYTHON` 指向实际 Python 3.9+ 解释器。任务内检查失败阻断该任务的候选复核与提交；全量门禁失败阻断验收与归档。
+对同一候选运行一次 `bash openspec/scripts/run-gates.sh`。总入口包含工作流自检和适用的 Go 门禁。含 `go.mod` 时，按验收规范执行适用的 Go 全量测试、竞态、并发用例和构建。CI 分项校验工作流、本次差异涉及的活动变更、Go 门禁、`go test -race ./...` 和 `go build ./...`。
+
+Windows 上用 Git Bash 运行，可用 `PYTHON` 指定 Python 3.9+ 解释器。
 
 验收通过并按需归档：
 
@@ -358,36 +325,7 @@ openspec archive <change-name>
 
 归档前确认正式证据落点已有当前候选的通过结论，必需任务勾选与证据一致；不要只凭 `openspec status`、结构检查或测试通过就归档。
 
-## 6. 可直接复制的工作流提示
-
-```text
-使用 openspec-explore，进入 REQ_ANALYSIS，和我分析 <需求>，
-完成后生成或更新 01-requirements-baseline.md。
-```
-
-```text
-进入 DDD_DESIGN，只分析 internal/module/<业务模块>/ 的内部领域设计；
-不需要时明确跳过并保持 ddd-status: disabled。
-```
-
-```text
-使用 openspec-propose 更新当前变更，生成 proposal.md、design.md、tasks.md；
-design 含放置决议和归属裁决，tasks 使用 v3 与 tree 候选标记；
-生成后运行结构和严格校验。
-```
-
-```text
-使用 subagent-driven-development 执行 <change-name> 的 tasks.md；
-先加载本地 openspec-sdd-enterprise 技能，实现者停在未提交候选，
-由 fresh 非实现者审查 tree:<sha> 快照，复核通过后再提交并 verify。
-```
-
-```text
-候选收敛后显式进入 VERIFICATION，对同一候选运行全量适用检查，
-写 acceptance.md（若适用），完成独立复核并给出正式结论。
-```
-
-## 7. 常见产物与位置
+## 6. 常见产物与位置
 
 | 位置 | 用途 | 是否正式证据 |
 | --- | --- | --- |
@@ -398,32 +336,4 @@ design 含放置决议和归属裁决，tasks 使用 v3 与 tree 候选标记；
 | `openspec/changes/<name>/tasks.md` | 可执行任务、逐任务证据 | 是 |
 | `openspec/changes/<name>/acceptance.md` | 正式验收证据 | 是（适用时） |
 | `.superpowers/sdd/.../manifest.json`、`review.md`、`files/` | 候选快照与审查材料 | 否（执行草稿） |
-| `.superpowers/sdd/.../progress.md` 等 | SDD ledger、报告 | 否（执行草稿） |
-
-完整示例可查看 [harden-sdd-uncommitted-candidates 变更](changes/harden-sdd-uncommitted-candidates/) 及其 [验收报告](changes/harden-sdd-uncommitted-candidates/acceptance.md)。
-
-## 8. 常见问题
-
-**Q：为什么实现者不能先 commit，审查完不行吗？**  
-A：本仓库明确以未提交候选为审查对象，先提交再审查违反 tasks v3 Step 3/4。用 `sdd_candidate.py snapshot` 生成 `tree:<sha>` 即可在不提交的情况下审查精确内容。
-
-**Q：测试都通过了，为什么还不能勾选任务？**  
-A：测试只是行为证据。还必须有实现者与不同的独立复核者逐条规范证据、实际候选一致性，以及任务内受影响测试、路径与规则的检查结果；全量门禁在批次收敛后的验收与 CI 核对。规范复核不能由测试或自检替代。
-
-**Q：任务中要先跑 `run-workflow-gates.sh`，再跑 `run-gates.sh` 吗？**
-A：不需要。`run-gates.sh` 已调用 `run-workflow-gates.sh`；本地全量门禁只运行总入口一次。CI 有意拆开调用两个子入口。逐任务不运行这两个全量入口：Step 2 执行受影响测试或定向检查，Step 3 先核对结果、仅后续改动影响结果时才重跑，并完成结构/落位及改动路径或受影响包的适用规则检查；全量门禁只在批次收敛后的 `VERIFICATION` 与 CI 执行。
-
-**Q：生成候选后我修了一个小问题，旧复核还能用吗？**  
-A：不能。候选标识是内容相关的 `tree:<sha>`，任何实现文件改动都会产生新标识，必须重新 snapshot、重新复审受影响内容。
-
-**Q：为什么 `--require-acceptance` 提示缺少 `acceptance.md`？**  
-A：当前变更是代码变更，或虽为治理/文档但修改可执行行为并已声明验证依赖验收报告；应先完成测试并写报告，再重跑检查。
-
-**Q：旧的已完成变更显示缺少 marker 的 warning，是失败吗？**  
-A：不是。已完成旧 v3 计划缺 `sdd-candidate-format: tree` 只给兼容 warning；新计划或未完成任务缺该标记会失败，并强制 `tree:<sha>` 候选格式。
-
-**Q：Windows 上 `bash openspec/scripts/run-gates.sh` 找不到 python3？**  
-A：脚本会依次探测可用 `python3`、`python`；若仍失败，用 Git Bash 并设置 `PYTHON` 为本机实际 Python 3.9+ 可执行文件路径。
-
-**Q：文档、模板、脚本路径在哪里？**  
-A：工作流 Python 脚本、门禁 Shell 与 Go 规则检查工具统一在 `openspec/scripts/`：`check-workflow.py`、`sdd_candidate.py`、`test_sdd_candidate.py`、`check_changed_changes.py`、`test_check_changed_changes.py`、`run-workflow-gates.sh`、`run-go-gates.sh`、`run-gates.sh`、`lint-rules.sh` 与 `rulecheck/`；Schema 与模板在 `openspec/schemas/openspec-ddd-enterprise/`；治理规则正文在 `.agents/rules/`。
+| `.superpowers/sdd/.../implementer-result.json` | 实现结果，供 `record` 回填 | 否（执行草稿） |
