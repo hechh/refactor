@@ -131,7 +131,7 @@
 
 **关联：** `R-02`、`R-03`、`R-05`、`R-09`；`BR-07`、`BR-19`、`BR-20`、`BR-22`、`BR-23`；`AC-58`、`AC-60`。
 
-**依赖与前置条件：** 1.1 完成。归一化和约束可用合成参数先实现；Q-08～Q-11、Q-13 只限制对应生产字段、有效的默认值及样例说明，未确认不填真实配置、不把示例当发布参数。
+**依赖与前置条件：** 1.1 完成。归一化和约束可用合成参数先实现；Q-09/Q-11 已按 design §2.4 关闭，Q-08、Q-10、Q-13 只限制对应生产字段、有效默认值及样例说明，未确认不填真实配置、不把示例当发布参数。
 
 - [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
@@ -210,7 +210,7 @@
 
 **关联：** `R-04`、`R-06`、`R-07`、`R-08`、`R-09`；`BR-01`、`BR-05`、`BR-08`、`BR-10`、`BR-17`、`BR-18`、`BR-19`；`AC-03`、`AC-46`、`AC-47`、`AC-51`。
 
-**依赖与前置条件：** 1.1 完成。Q-11 的字段、索引、约束、初值冻结后才定稿迁移；Q-08 的任职证据、Q-09 的声明保留、Q-13 的审计保留只限制其对应细节。不能安全定型时暂停对应迁移，不向未知库执行 Up/Down。
+**依赖与前置条件：** 1.1 完成。Q-11 已按 design §2.4 冻结，本任务落成实际字段、索引、约束与初值；Q-08 的任职证据、Q-13 的审计保留只限制其对应细节。不能安全定型时暂停对应迁移，不向未知库执行 Up/Down。
 
 - [ ] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
@@ -284,7 +284,7 @@
 
 **关联：** `R-01`、`R-03`、`R-06`、`R-07`、`R-08`；`BR-01`、`BR-09`、`BR-10`、`BR-11`、`BR-12`、`BR-17`、`BR-20`；`AC-23`、`AC-31`、`AC-32`、`AC-46`。
 
-**依赖与前置条件：** 1.1 完成。Q-09 由 Gin/BFF 负责人确认后才冻结方法、路径、字段、分页、签名规范化和错误映射；Q-12、Q-13 只限制对应目标与审计字段的发布。若引用 1.3 的共享枚举，先等该枚举可用；不为抢进度定义同义枚举。
+**依赖与前置条件：** 1.1 完成。Q-09 已按 design §2.4 冻结方法、路径、字段、分页、签名规范化和错误映射，本任务落成协议源；Q-12、Q-13 只限制对应目标与审计字段的发布。若引用 1.3 的共享枚举，先等该枚举可用；不为抢进度定义同义枚举。
 
 - [ ] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
@@ -600,7 +600,7 @@
 
 **关联：** `R-04`、`R-05`、`R-06`、`R-09`；`BR-01`、`BR-02`、`BR-07`、`BR-08`、`BR-09`、`BR-10`、`BR-11`、`BR-19`；`AC-01`、`AC-02`、`AC-03`、`AC-05`、`AC-16`、`AC-17`、`AC-18`、`AC-19`、`AC-21`、`AC-23`、`AC-24`、`AC-25`、`AC-26`、`AC-27`、`AC-28`、`AC-29`、`AC-30`、`AC-50`、`AC-51`。
 
-**依赖与前置条件：** 2.1、2.2、2.3 的对应入口就绪。已确认的会话期限和不复活行为可先用注入时钟；Q-09/Q-11 仅冻结精确边缘、凭证封装与保留，未确认不发布线格式或部署参数。
+**依赖与前置条件：** 2.1、2.2、2.3 的对应入口就绪。已确认的会话期限和不复活行为可先用注入时钟；Q-09/Q-11 已按 design §2.4 冻结精确边缘、凭证封装、保留与版本根。
 
 - [ ] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
@@ -928,7 +928,7 @@
 
 **关联：** `R-01`、`R-07`、`R-08`；`BR-02`、`BR-07`、`BR-09`、`BR-12`、`BR-18`、`BR-19`；`AC-01`、`AC-16`、`AC-17`、`AC-26`、`AC-49`、`AC-50`。
 
-**依赖与前置条件：** 2.1、2.3、2.4、2.6 就绪。先按稳定排序和注入的分页参数验证；Q-09/Q-13 未确认前不冻结出参分页或快照字段。
+**依赖与前置条件：** 2.1、2.3、2.4、2.6 就绪。先按稳定排序和注入的分页参数验证；Q-09 已按 design §2.4 冻结分页，Q-13 未确认的快照/补记字段不得默认发布。
 
 - [ ] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
@@ -1203,7 +1203,7 @@
 
 **关联：** `R-02`、`R-03`、`R-06`、`R-09`；`BR-09`、`BR-19`、`BR-20`、`BR-22`；`AC-50`、`AC-53`、`AC-54`、`AC-55`、`AC-57`、`AC-58`、`AC-59`。
 
-**依赖与前置条件：** 3.2 可用。通用编排及失败边界可用假的已验证视图、时钟和 Nonce 屏障。Q-09/Q-10 未确认时不冻结签名字段、线格式和部署参数；Q-11 未确认时不使用真实切换成功作为测试前提。
+**依赖与前置条件：** 3.2 可用。通用编排及失败边界可用假的已验证视图、时钟和 Nonce 屏障。Q-09/Q-11 已按 design §2.4 冻结签名字段、线格式与存储边界；Q-10 未确认时不冻结生产容量、限流与部署参数。
 
 **边界调整记录：** 实施中独立复核发现 `handler.Register` 的内部 panic 恢复先于中间件外层恢复，必须有一个最小的跨层接管接口使统一错误响应能够在尚未真正对外提交时替换缓冲。Task 3.3 因此允许修改 `framework/handler/response.go` 及 `framework/handler/handler_test.go`，仅限该 panic 错误接管契约和回归测试，不改变 3.2 的普通成功/失败响应语义。
 
@@ -1396,7 +1396,7 @@
 
 **关联：** `R-01`、`R-02`、`R-03`、`R-06`、`R-07`、`R-08`；`BR-01`、`BR-02`、`BR-07`、`BR-09`、`BR-10`、`BR-11`、`BR-12`、`BR-17`、`BR-18`、`BR-19`、`BR-20`、`BR-21`、`BR-22`、`BR-23`；`AC-01`、`AC-16`、`AC-17`、`AC-23`、`AC-31`、`AC-32`、`AC-33`、`AC-35`、`AC-45`、`AC-46`、`AC-49`、`AC-50`、`AC-51`、`AC-52`、`AC-53`、`AC-56`、`AC-57`、`AC-59`。
 
-**依赖与前置条件：** 所接的用例及框架接口就绪。Q-09 对齐之后才承诺线行为；Q-12/Q-13 只阻塞各自管理策略与审计字段，不让未确认规则退化为默认授权。
+**依赖与前置条件：** 所接的用例及框架接口就绪。Q-09 已按 design §2.4 冻结，可以据此承诺线行为；Q-12/Q-13 只阻塞各自管理策略与审计字段，不让未确认规则退化为默认授权。
 
 - [ ] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
@@ -1478,12 +1478,12 @@
 - 测试规范 §5.3
 
 **Interfaces:**
-- Consumes: 1.2 的归一化配置、1.3 迁移基线、2.3 部署证据边界、3.1–3.5 模块与框架构造器、现有连接池。
+- Consumes: 1.2 的归一化配置、1.3 迁移基线、2.3 部署证据边界、3.1–3.5 模块与框架构造器、3.7 的 BFF v1 规范化器/编解码适配器、现有连接池。
 - Produces: `bootstrap.Build` 与单一 `cmd/admin`；显式基础设施→模块→传输依赖图，`make build` 产出到 output，`make test` 为项目统一测试入口。
 
 **关联：** `R-01`、`R-02`、`R-03`、`R-09`；`BR-19`、`BR-20`、`BR-21`、`BR-23`；`AC-50`、`AC-51`、`AC-52`、`AC-56`、`AC-60`、`AC-61`、`AC-64`。
 
-**依赖与前置条件：** 所装配的构造器已提交。Q-10 确认实际运行配置；Q-11 确认前不得虚构可用的生产恢复证据，保持关闭并告警。EV-02/EV-03 需另行授权、真实设施和相应观测。Windows 缺 make 时，编译使用本任务 Go 命令并将 make 目标执行记未验证；预备好真实 Git Bash 与 GNU Make 后补其定向检查。
+**依赖与前置条件：** 所装配的构造器已提交，且 3.7 的 `framework/middleware/bff_v1.go` 适配器已可用。Q-10 确认实际运行配置；Q-11 已按 design §2.4 冻结结构边界，但仍不得虚构可用的生产恢复证据，证据不全时保持关闭并告警。EV-02/EV-03 需另行授权、真实设施和相应观测。Windows 缺 make 时，编译使用本任务 Go 命令并将 make 目标执行记未验证；预备好真实 Git Bash 与 GNU Make 后补其定向检查。
 
 - [ ] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
@@ -1547,14 +1547,17 @@
 
 **Files:**
 - Create: `internal/module/admin/test/testdata/bff_v1.json`、`docs/bff-admin-v1.md`
-- Test: `internal/module/admin/test/bff_test.go`
-- 路径来源：`design.md` §3.3 放置决议第 166、167、168 行。
+- Create: `framework/middleware/bff_v1.go`
+- Test: `internal/module/admin/test/bff_test.go`、`framework/middleware/bff_v1_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 166、167、168 行及 BFF v1 线协议规范化与编解码行。
 
 **规范条款：**
 - 项目规范 §1.2
 - 项目规范 §1.5
 - 项目规范 §3.4.8
 - 项目规范 §3.9
+- 项目规范 §3.7.14
+- 项目规范 §3.7.17
 - 代码规范 §7.3
 - 代码规范 §9.3
 - 测试规范 §4.1
@@ -1568,31 +1571,34 @@
 
 **关联：** `R-03`、`R-06`、`R-08`、`R-09`、`R-10`；`BR-01`、`BR-09`、`BR-10`、`BR-11`、`BR-17`、`BR-19`、`BR-20`、`BR-24`；`AC-01`、`AC-03`、`AC-23`、`AC-28`、`AC-29`、`AC-30`、`AC-31`、`AC-32`、`AC-45`、`AC-46`、`AC-50`、`AC-51`、`AC-52`、`AC-53`、`AC-54`、`AC-55`、`AC-63`。
 
-**依赖与前置条件：** 1.4、3.3、3.5 完成所需冻结分支，不依赖真实环境或 BFF 的生产实现；Q-09 确认样例和规则之前不对接发布。EV-01–EV-03 独立于此测试。
+**依赖与前置条件：** 1.4、3.3、3.5 完成所需冻结分支，不依赖真实环境或 BFF 的生产实现；Q-09 已按 design §2.4 冻结，任务 3.7 落成样例和传输适配器。EV-01–EV-03 独立于此测试。
 
 - [ ] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.7 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
 - [ ] **Step 1: 实现**
   - 只使用合成密钥、声明和凭证；逐步复跑合法签名、被篡改/重复 Nonce、响应原请求绑定、登录一次消费、过期、轮换同尝试命中、不同尝试竞争与明确重用。文档的测试入口与实际版本一致。
+  - 在 `framework/middleware/bff_v1.go` 实现 `ISignatureCanonicalizer` 与 `ITransportCodec` 的 BFF v1 生产适配器，严格遵循 design §2.4 的信封字段、签名规范字节、时间窗/base64url 约束和响应绑定格式；框架包不导入业务生成码。样例与测试用同一实现独立验证。
   - 把 BFF 重试行为限制在样例/对接说明，不实现 BFF 服务。验证可信 `TOKEN_EXPIRED` 且未执行才刷新并补发一次；补发照常查实时权限/版本。未知结果、签名无法验证或普通 401 不触发重试，先查状态或人工确认。
   - 以最小合成负例复跑安全状态不明和旧凭证不能恢复；不把真实应用权限、网络隔离或多实例恢复标记为通过。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
 - [ ] **Step 2: 定向验证**
   Run: `go test -mod=readonly -v -count=1 -run '^Test_(BFFVectors|WriteRetryContract|RecoveryContract)_' ./internal/module/admin/test`
   Expected: 所有约定的正反用例运行；断言实际 Gin 返回值、是否进入处理、轮换和写入次数与审计，且无外部服务调用。
+  Run: `go test -mod=readonly -v -count=1 ./framework/middleware`
+  Expected: BFF v1 规范化/编解码与既有 middleware 回归全部通过。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
 - [ ] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
-  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/test/bff_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/test/bff_test.go framework/middleware/bff_v1.go framework/middleware/bff_v1_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
   - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.7` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
 - [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
-  git add --intent-to-add -- internal/module/admin/test/testdata/bff_v1.json docs/bff-admin-v1.md internal/module/admin/test/bff_test.go openspec/changes/gin-admin-backend
-  git commit --only -m "feat: 交付 BFF 对接样例并回放关键失败场景" -- internal/module/admin/test/bff_test.go internal/module/admin/test/testdata/bff_v1.json docs/bff-admin-v1.md openspec/changes/gin-admin-backend
+  git add --intent-to-add -- internal/module/admin/test/testdata/bff_v1.json docs/bff-admin-v1.md internal/module/admin/test/bff_test.go framework/middleware/bff_v1.go framework/middleware/bff_v1_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 交付 BFF 对接样例并回放关键失败场景" -- internal/module/admin/test/bff_test.go internal/module/admin/test/testdata/bff_v1.json docs/bff-admin-v1.md framework/middleware/bff_v1.go framework/middleware/bff_v1_test.go openspec/changes/gin-admin-backend
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
@@ -1614,6 +1620,8 @@
   | 测试规范 §5.1 | 待复核 | - |
   | 测试规范 §5.2 | 待复核 | - |
   | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §3.7.14 | 待复核 | - |
+  | 项目规范 §3.7.17 | 待复核 | - |
 
 ## 验证
 

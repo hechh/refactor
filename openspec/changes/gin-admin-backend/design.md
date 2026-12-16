@@ -38,9 +38,9 @@
 
 | 面向 | 类型和约束 | 冻结条件 |
 | --- | --- | --- |
-| BFF 登录、刷新、退出、本人资料与有效权限 | 同一版本命名空间的 `AdminLoginReq/Rsp`、`AdminRefreshReq/Rsp`、`AdminLogoutReq/Rsp`、`AdminProfileReq/Rsp`、`AdminEffectivePermissionsReq/Rsp`。登录身份材料和 Refresh 尝试 ID 含义见基线 §5.1。 | `Q-09`：方法／路径、字段编码、声明期限、精确边界、交互用途、签名规范化和样例。 |
-| BFF 管理接口 | 账号列表／详情／绑定、启停、角色组列表／详情／创建／编辑／启停／复制／删除、名单、审计列表分别用成对 Req/Rsp。三类整份替换各用自己的版本，不复用会话代次。按排序键附唯一 ID 保证稳定分页；游标或页号及选定排序由契约确认。 | `Q-09` 确认字段、排序与错误映射，`Q-12` 只冻结其影响的可管理目标与名单资格，`Q-13` 只冻结审计形状和脱敏。 |
-| 框架失败、业务失败和重试 | 每种 Rsp 保留 `code=1`、`msg=2`，失败值显式输出；运行时公共错误枚举／信封供线上 BFF 解码，也供通用处理器与入口诊断，业务错误自 `10001` 按域登记。错误到 HTTP/信封的映射只经统一响应器；`TOKEN_EXPIRED` 是业务枚举，只在确认未执行且会话尚可按基线恢复时可映射为该可重试结果。业务 `msg` 仅为兼容字段，内部错误链不对外。 | `Q-09` 冻结具体登记值、错误映射和向量；数值或 ProtoJSON 字段发布后按 §1.2 保持兼容。 |
+| BFF 登录、刷新、退出、本人资料与有效权限 | 同一版本命名空间的 `AdminLoginReq/Rsp`、`AdminRefreshReq/Rsp`、`AdminLogoutReq/Rsp`、`AdminProfileReq/Rsp`、`AdminEffectivePermissionsReq/Rsp`。登录身份材料和 Refresh 尝试 ID 含义见基线 §5.1。 | 已按 §2.4 冻结方法、路径、字段、期限、用途、签名规范化与样例。 |
+| BFF 管理接口 | 账号列表／详情／绑定、启停、角色组列表／详情／创建／编辑／启停／复制／删除、名单、审计列表分别用成对 Req/Rsp。三类整份替换各用自己的版本，不复用会话代次；版本根为账号绑定、组权限项、组委派名单。按排序键附唯一 ID 保证稳定分页。 | 已按 §2.4 冻结字段、分页、排序与错误映射；`Q-12` 只冻结可管理目标与名单资格，`Q-13` 只冻结审计形状和脱敏。 |
+| 框架失败、业务失败和重试 | 每种 Rsp 保留 `code=1`、`msg=2`，失败值显式输出；运行时公共错误枚举／信封供线上 BFF 解码，也供通用处理器与入口诊断，业务错误自 `10001` 按域登记。错误到 HTTP/信封的映射只经统一响应器；`TOKEN_EXPIRED` 是业务枚举，只在确认未执行且会话尚可按基线恢复时可映射为该可重试结果。业务 `msg` 仅为兼容字段，内部错误链不对外。 | 已按 §2.4 冻结登记值、错误映射和向量；数值或 ProtoJSON 字段发布后按 §1.2 保持兼容。 |
 | 飞书回调和查询 | 飞书协议由提供方维护；模块内使用归一化输入并保留裁决所需的证据来源。没有新的跨系统业务事件发布契约，不镜像供应商 DTO 到 `packet`。 | `Q-08` 确认真实应用权限、事件身份、可信任职和超管否定证据；不以离线替身确认生产事实。 |
 
 生成流程采用 Protobuf module 模式：统一 `go_package`；业务生成码不导入框架 Protobuf。AST 工具在临时生成的 `admin_protocol.pb.go` 内为符合 `Rsp` 与字段约定的类型追加 `SetErrorRsp(code int32, msg string)`；源文件与最终生成码一一对应，不另写适配源文件。编译时以 `IRsp` 结构化接口接入 `handler`，不为业务 Req/Rsp 写镜像。先在临时目录生成并校验全部输出，再替换本次明确列出的产物；失败保留旧文件。正反向 BFF 样例以合成数据、假时钟和飞书替身复跑，不使用生产凭证。
@@ -49,11 +49,11 @@
 
 | 所有者与载体 | 结构与索引决策 | 待补证据 |
 | --- | --- | --- |
-| `admin`：账号、资料、在职事实 | 区分人工状态与外部事实，使用 `(tenant_key, union_id)` 唯一约束；保存最近确认时间、所用证据版本和全端撤销／超管代次。读索引包括租户与稳定排序键。 | `Q-08` 的任职归属数据、`Q-11` 的实际列类型与约束。 |
-| `admin`：角色组、权限项、成员和委派 | 内置组标识独立于显示名；成员关系和委派各有自己的唯一键与反向索引；按组撤权或按员工清理时不全表扫。权限项、成员、名单分别按其资源根保存版本，自动清理也推进实际受影响版本；删除不级联到历史审计。 | `Q-11` 的版本初值、字段、初始化边界；`Q-12` 的允许操作对象。 |
-| `admin`：声明消费、会话、刷新证明与安全代次 | 按租户、主体和会话定位；凭证摘要唯一；用主体加有效期索引扫描在途会话与过期数据。会话键与账号 ID、账号代次和安全代次绑定；重试材料失效后清理，旧 Refresh 证明不得丢失到无法判定仍有效会话的重用。声明消费标志不早于可接受期清理。 | `Q-09` 的过期边界、`Q-11` 的数据保留与恢复证据持久化。 |
-| `admin`：事件与审计 | 事件来源、租户、事件 ID 去重；保留事件时间与裁决证据索引。审计持久化独立的目标与操作人标识、不依赖活表关联；按租户及时间／唯一 ID 索引查询。快照只取允许字段，不落凭证、密钥或原始回调体。 | `Q-08` 的去重来源字段，`Q-13` 的快照白名单、分页、保留与补记。 |
-| 运行时：Redis Nonce 占用 | 只向当前可信写端写入有界占位；作用域包含对端及协议版本，跨密钥轮换不能绕开同一有效请求的去重。不是账号、会话或业务重放账本。 | `Q-09`、`Q-10` 确认作用域与保留；`Q-11` 确认可信写端证据。 |
+| `admin`：账号、资料、在职事实 | 区分人工状态与外部事实，使用 `(tenant_key, union_id)` 唯一约束；保存最近确认时间、所用证据版本和全端撤销／超管代次。读索引包括租户与稳定排序键。 | 字段与约束按 §2.4 冻结；`Q-08` 只限制供应商任职证据映射。 |
+| `admin`：角色组、权限项、成员和委派 | 内置组标识独立于显示名；成员关系和委派各有自己的唯一键与反向索引；按组撤权或按员工清理时不全表扫。权限项、账号绑定、名单分别按各自资源根保存版本，自动清理也推进实际受影响版本；删除不级联到历史审计。 | 字段、版本初值、初始化边界按 §2.4 冻结；`Q-12` 只限制未确认操作对象。 |
+| `admin`：声明消费、会话、刷新证明与安全代次 | 按租户、主体和会话定位；凭证摘要唯一；用主体加有效期索引扫描在途会话与过期数据。会话键与账号 ID、账号代次和安全代次绑定；重试材料失效后清理，旧 Refresh 证明不得丢失到无法判定仍有效会话的重用。声明消费标志不早于可接受期清理。 | 过期边界和保留/恢复证据按 §2.4 冻结。 |
+| `admin`：事件与审计 | 事件来源、租户、事件 ID 去重；保留事件时间与裁决证据索引。审计持久化独立的目标与操作人标识、不依赖活表关联；按租户及时间／唯一 ID 索引查询。快照只取允许字段，不落凭证、密钥或原始回调体。 | `Q-08` 只限制去重来源字段；`Q-13` 未确认的快照/保留/补记分支继续保守。 |
+| 运行时：Redis Nonce 占用 | 只向当前可信写端写入有界占位；作用域包含对端及协议版本，跨密钥轮换不能绕开同一有效请求的去重。不是账号、会话或业务重放账本。 | 作用域与保留下界按 §2.4 冻结；`Q-10` 只调整运行参数；`Q-11` 的写端代次证据按 §2.4。 |
 
 持久化用独立 `Admin…Model`，不复用接口消息。Goose 首批迁移按管理数据和安全账本两个目的追加；空库验证 Up/Down 的依赖顺序和约束，已发布后不改写或重编号。初始化不得通过迁移写入租户密钥、人工超管账号或可跨环境复用的凭证。上线前完成迁移；组合根探测必要兼容性，不让各实例自行竞跑迁移。若遇实际存量库，先确定迁移／回退，不假定可执行破坏性 Down。
 
@@ -64,11 +64,30 @@ Viper 只在公共加载层归一化 YAML、环境注入与可省项；模块解
 | 未决项 | 可先验证 | 开工或发布限制 |
 | --- | --- | --- |
 | `Q-08` | 使用归一化飞书替身验证核心资格分支。 | 需应用负责人给出脱敏证据才实现供应商字段映射及实际回调核验；`EV-01` 另行确认。 |
-| `Q-09` | 固定 Req/Rsp 传统、请求视图与重试语义；核心类测试注入已验证输入。 | 协议负责人对齐路由／字段／编码、错误枚举、期限和正反样例后冻结线格式。 |
+| `Q-09` | 已按用户授权在 §2.4 冻结 Req/Rsp 传统、请求视图、重试语义及 BFF v1 路由／字段／签名／错误映射。 | 已关闭；任务 1.4 落成 proto，3.7 落成样例与传输适配器。 |
 | `Q-10` | 用测试参数验证有界处理及复核预算校验。 | 运维和协议负责人确认数值前不承诺生产默认值、容量或超时。 |
-| `Q-11` | 用替身验证安全门拒绝、失效代次和事务边界。 | 存储负责人确认实际字段、索引、保留、初始化；部署负责人确认所有实例和写端证据后才启用自动恢复。 |
+| `Q-11` | 已按用户授权在 §2.4 冻结模型约定、版本作用域与拒绝恢复边界。 | 已关闭；任务 1.3 落成字段、索引、迁移和初值，生产恢复证据仍由部署工程验证。 |
 | `Q-12` | 实施规则明确的管理分支。 | 未明确的目标绑定、人工防锁死计数及被委派对象不得凭猜测落入公开契约或放行。 |
 | `Q-13` | 先验证人工原子审计和自动止损不等审计。 | 待确认快照字段、补记、告警与保留条件后才冻结审计策略；不承诺补记成功。 |
+
+### 2.4 用户授权后的 Q-09、Q-11 保守冻结（2026-12-16）
+
+用户明确授权按本节保守方案冻结 `Q-09` 和 `Q-11`。这不改变已确认的业务规则；`Q-10` 仍由注入配置决定生产运行参数，`Q-12`、`Q-13` 未确认的分支继续保守拒绝。任务 1.4 的 `admin_protocol.proto`／`error_code.proto` 与任务 1.3 的 `admin_model.proto`／两份迁移是本节的字段级落点。
+
+**Q-09 BFF v1 契约**
+
+- 基础路径为 `/bff/v1`，字段名使用 ProtoJSON 的 `snake_case`；Req/Rsp 成对，成功 `code=0` 可省略，失败显式含非零 `code` 和非空公开 `msg`。时间字段为 UTC Unix 秒（`int64`），布尔值使用 Proto 原生布尔；分页请求 `page`（从 1 开始）与 `page_size`（默认 20，最大 100），响应 `items`、`total`、`page`、`page_size`。
+- 路由按 Method 固定：`POST /login`、`POST /refresh`、`POST /logout`；`GET /me`、`GET /me/permissions`；`GET /accounts`、`GET /accounts/{account_id}`、`GET|PUT /accounts/{account_id}/bindings`、`POST /accounts/{account_id}/enabled`；`GET|POST /role-groups`、`GET|PUT|DELETE /role-groups/{group_id}`、`POST /role-groups/{group_id}/enabled`、`POST /role-groups/{group_id}/copy`、`PUT /role-groups/{group_id}/permissions`、`PUT /role-groups/{group_id}/delegates`；`GET /audits`。账号绑定是成员关系的唯一整份写入口；角色组详情只读携带权限、成员和名单，不再提供组侧成员写入入口。三类版本根固定为：账号绑定版本（按账号）、组权限项版本（按组）、组委派名单版本（按组）。`GET /accounts/{account_id}/bindings` 返回账号绑定版本，`GET /role-groups/{group_id}` 分别返回组权限项版本与组委派版本；任何改变该配置集合的成功写入（含自动授予/撤销、清理及删除仍绑定组时的连带解绑）均使对应受影响版本加 1，初值为 1。
+- 凭据为不透明随机值（至少 32 字节，base64url 无填充）；登录结果含 `access_token`、`refresh_token`、`session_id`、绝对及活动时间信息，刷新另带 `refresh_attempt_id`；声明含 `tenant_key`、`union_id`、`login_result_id`、`authenticated_at`。访问凭证仅由 `Authorization: Bearer` 提交，Cookie 不参与认证。`purpose` 仅允许 `login`、`refresh`、`background`、`interactive`，路由与用途必须匹配；活动记账只接受成功的 `interactive` 操作。
+- BFF 签名信封 JSON 字段为 `scope`、`purpose`、`issued_at`、`nonce`、`signing_key_id`、`signature`，有体请求另含 `encryption` 对象（`key_id`、`nonce`、`ciphertext`）。请求规范字节为以下 UTF-8 行以 `\n` 连接（末尾保留 `\n`）：`BFF1`、HTTP 方法大写、完整路径、按 RFC 3986 按名再按值排序编码的查询串（无查询为空串）、原 Authorization 头（无为空串）、`purpose`、十进制 `issued_at`、`nonce`、`scope`、`signing_key_id`、无体为 `-` 或有体为密文字节小写十六进制 SHA-256。HMAC-SHA256 结果以 base64url 无填充编码为 `signature`。响应规范以 `BFF1-RESPONSE` 起行，依次为方法、路径、scope、nonce、请求规范字节的十六进制 SHA-256、十进制响应 `issued_at`、HTTP 状态码、明文响应体 SHA-256（空为 `-`）；响应含同数字段和原请求绑定摘要。
+- BFF 请求与响应的保守有效时间窗均为 60 秒，登录声明 `authenticated_at` 不早于当前时间 60 秒且不晚于当前时间 5 秒；Nonce 保留期必须满足 `NonceRetention >= max(120s, 2×RequestWindow)` 并覆盖全部已注入签名密钥；密钥采用带 `key_id` 的轮换环，验签/解密可使用任一已注入密钥，签发只使用活跃密钥，未知标识不回落。作用域固定为 `gin-admin/bff/v1`。这些值由注入配置承载，部署时可按 `Q-10` 调整时间窗与保留期，但不得违反上述下界。
+- 业务错误枚举从 `10001` 起：`TOKEN_EXPIRED=10001`（仅在整个请求未执行且会话可按规则恢复时映射 401）、`INVALID_CREDENTIAL=10002`（401）、`FORBIDDEN=10003`（403）、`QUALIFICATION_UNAVAILABLE=10004`（503）、`VERSION_CONFLICT=10005`（409）、`REFRESH_RETRY_REJECTED=10006`（409）、`SECURITY_UNAVAILABLE=10007`（503）、`INVALID_REQUEST=10008`（400）、`ACCOUNT_DISABLED=10009`（401）、`LOGIN_DECLARATION_REJECTED=10010`（401）、`RESOURCE_NOT_FOUND=10011`（404）、`INTERNAL=10012`（500）、`REFRESH_REUSED=10013`（401）。各码的中文公开消息在错误枚举同行注释和任务 1.4 契约测试中固定；`msg` 只作兼容字段。
+
+**Q-11 MySQL 与恢复证据**
+
+- MySQL 8／InnoDB／`utf8mb4`，租户隔离列统一名 `tenant_key`；服务端生成的内部主键和关联 ID 为 32 位小写十六进制的非空不透明值；BFF 或飞书传入的外部 `login_result_id`、`refresh_attempt_id` 与事件 ID 保留为有界字符串，不套用 32 位规则。时间统一 UTC `DATETIME(6)`，开关使用非空 `TINYINT(1)` 默认 0，生成代次/配置版本为非负 `BIGINT UNSIGNED`，可修改资源初值 1，每次成功整份变更加 1。唯一约束和反向索引必须覆盖：账号 `(tenant_key, union_id)`；账号绑定版本按账号保存，组权限项与组委派版本按组保存；角色组成员与委派各自的 `(tenant_key, group_id, account_id)`；权限项 `(tenant_key, group_id, permission_id)`；会话凭证摘要、登录结果 `(tenant_key, login_result_id)` 与事件 `(tenant_key, source, event_id)` 的唯一性；按租户、账号、组、状态、有效期和稳定排序键建立的查询索引。历史审计不设随活表删除的级联。
+- 账号保存人工启停、飞书资格状态、资料、最近成功核验时间及证据版本、账号全端撤权代次和超管资格代次；会话保存主体、首次登录/最后合格活动/绝对到期、吊销、账号/超管代次和当前 Refresh 摘要，历史 Refresh 摘要在仍有效会话期间不可丢失；重试结果以服务端保护密钥封装并保存到逻辑过期时间。安全账本保存全局关闭代次、写端/实例入网证据与关闭时间；仅有统一写端当前代次匹配、所有仍可接流量的实例拒绝旧凭证且可重新核验，且新登录声明证明 OAuth 属于该代次时，自动开放新登录。未知或证据不完整始终拒绝；证据表只在 MySQL，不持久化令牌明文、密钥或原始回调体。
+- 审计持久化保存来源、操作人、动作、目标类型/ID、前后快照、发生时间与 trace；自动止损与事件去重可单独提交，人工写入与成功审计同事务。保留时间与补记策略在 `Q-13` 确认前沿用不提前删除且不承诺自动补记；`Q-12` 未确认管理分支继续返回待确认拒绝且不默认授权。
 
 ## 3. 能力归属、放置决议与依赖方向
 
@@ -92,9 +111,9 @@ Viper 只在公共加载层归一化 YAML、环境注入与可省项；模块解
 
 <!-- design-review -->
 - 设计作者：lead
-- 独立复核者：design-reviewer
+- 独立复核者：design-reviewer；追加复核 review-freeze
 - 复核结论：通过
-- 复核依据：按《项目规范》§3.4.9–10、§3.7.14–17，设计 §1.1、§3.1 将共享不变量的账号、会话账本、期限、授权及审计归 `admin`，`packet` 仅承载 BFF 跨进程消费的框架错误协议。§1.2–1.4 注入 `IIngressGate` / `IAuthenticator`，在读快照和写入／登录／刷新提交边界重验栅栏；生产证据不全保持关闭，在职核验到龄仅暂拒且仍纳入复核，人工写入和成功审计同事务，自动止损不等审计。§2.1、§3.3–3.4 按 §3.2.1 在临时生成的单一协议产物内执行 AST 后处理，模块级样例置于 `test`；依赖单向、现有基础库无代码变更，10 项需求、24 条规则和 64 个场景均有归属。`Q-08`～`Q-13` 保留分支门槛；签署仅针对规划，不证明实现、现场联调或未决项已验证。
+- 复核依据：按《项目规范》§3.4.9–10、§3.7.14–17，设计 §1.1、§3.1 将共享不变量的账号、会话账本、期限、授权及审计归 `admin`，`packet` 仅承载 BFF 跨进程消费的框架错误协议。§1.2–1.4 注入 `IIngressGate` / `IAuthenticator`，在读快照和写入／登录／刷新提交边界重验栅栏；生产证据不全保持关闭，在职核验到龄仅暂拒且仍纳入复核，人工写入和成功审计同事务，自动止损不等审计。§2.1、§3.3–3.4 按 §3.2.1 在临时生成的单一协议产物内执行 AST 后处理，模块级样例置于 `test`；依赖单向、现有基础库无代码变更，10 项需求、24 条规则和 64 个场景均有归属。`Q-08`～`Q-13` 原保留分支门槛；追加复核 review-freeze 确认用户授权后的 §2.4 保守冻结解除 Q-09/Q-11 阻塞，版本根、时间窗、外部 ID 边界与 BFF v1 适配落点修正后通过；签署不证明实现、现场联调或未决项已验证。
 <!-- /design-review -->
 
 ### 3.3 放置决议
@@ -159,6 +178,8 @@ Viper 只在公共加载层归一化 YAML、环境注入与可省项；模块解
 | BFF 输入／输出保护 | 运行时能力域 | `framework/middleware/security.go` | §3.7.8 基于统一响应与处理链 | 新增 |
 | 管线回归测试 | 运行时能力域 | `framework/middleware/pipeline_test.go` | §3.7.8 进程内保护与恢复 | 新增 |
 | BFF 保护测试 | 运行时能力域 | `framework/middleware/security_test.go` | §3.7.8 请求绑定、加解密和重放测试 | 新增 |
+| BFF v1 线协议规范化与编解码 | 运行时能力域 | `framework/middleware/bff_v1.go` | §3.7.8 基于中间件接口实现 BFF v1 签名规范化和传输编解码 | 新增 |
+| BFF v1 线协议测试 | 运行时能力域 | `framework/middleware/bff_v1_test.go` | §3.7.8 同包验证冻结的签名、信封与向量 | 新增 |
 | 后台模块装配与可取消组件 | 业务模块 | `internal/module/admin/module.go` | §3.4.8 组件装配 | 新增 |
 | 后台路由注册与 Method 映射 | 业务模块 | `internal/module/admin/routes.go` | §3.4.8 入口与权限映射 | 新增 |
 | 后台协议转换与错误赋码 | 业务模块 | `internal/module/admin/handlers.go` | §3.4.8 处理器只做协议转换 | 新增 |
@@ -201,7 +222,7 @@ Viper 只在公共加载层归一化 YAML、环境注入与可省项；模块解
 | `R-02`、`BR-23`、`AC-61`、`AC-64` | 运行时能力域 | `framework/transport/http.go`、`framework/transport/http_test.go` | 能力归属判定：BR-23；传输排空消费生命周期契约 | 新增 | 通过 |
 | `R-02`、`BR-22`、`AC-57`、`AC-59` | 运行时能力域 | `framework/handler/handler.go`、`framework/handler/response.go`、`framework/handler/handler_test.go` | 能力归属判定：BR-22；绑定和错误响应跨注册模块统一 | 新增 | 通过 |
 | `R-02`、`BR-22`、`AC-59` | 框架通用契约 | `framework/packet/error_code.proto`、`framework/packet/envelope.proto`、`framework/packet/error_code.pb.go`、`framework/packet/envelope.pb.go`、`framework/packet/protocol_test.go` | 能力归属判定：BR-22；BFF 经网络解码信封，处理器使用跨层协议错误段 | 新增 | 通过 |
-| `R-02`、`R-03`、`BR-20`、`BR-22`、`AC-53`、`AC-54`、`AC-55`、`AC-58`、`AC-59` | 运行时能力域 | `framework/middleware/pipeline.go`、`framework/middleware/security.go`、`framework/middleware/pipeline_test.go`、`framework/middleware/security_test.go` | 能力归属判定：BR-20；BFF 消息保护和通用请求管线只调用验证能力 | 新增 | 通过 |
+| `R-02`、`R-03`、`BR-20`、`BR-22`、`AC-53`、`AC-54`、`AC-55`、`AC-58`、`AC-59` | 运行时能力域 | `framework/middleware/pipeline.go`、`framework/middleware/security.go`、`framework/middleware/pipeline_test.go`、`framework/middleware/security_test.go`、`framework/middleware/bff_v1.go`、`framework/middleware/bff_v1_test.go` | 能力归属判定：BR-20；BFF 消息保护和通用请求管线只调用验证能力，BFF v1 编解码与规范化仅是传输机制 | 新增 | 通过 |
 | `R-01`、`R-09` | 独立基础库 | `pkg/database/database.go`、`pkg/database/adapter/mysql/client.go`、`pkg/database/adapter/sqlite/client.go`、`pkg/redispool/redispool.go`、`pkg/redispool/adapter/goredis/client.go`、`pkg/redispool/adapter/miniredis/client.go` | 能力归属判定：R-09；运行与进程内替身复用已有技术驱动接口 | 无代码变更 | 通过 |
 | `R-02`、`BR-22` | 独立基础库 | `pkg/uerror/uerror.go` | 能力归属判定：R-02；只传递所提供错误码及内部原因，外部映射另有所有者 | 无代码变更 | 通过 |
 | `R-02`、`BR-22`、`AC-62` | 工程工具 | `tools/rspgen/main.go`、`tools/rspgen/main_test.go` | AST 分析仅在生成环节使用 | 新增 | 通过 |
