@@ -54,8 +54,8 @@
 - [ ] **Step 3: 写后检查与独立规范复核**
   - 实现者用 `git status --short --untracked-files=all` 对照任务基线核对实际改动（含未跟踪文件），区分手写与生成物；**先核对 Step 2 的定向测试或检查结果仍适用且与实际改动一致，只有后续改动影响结果时才重跑该项，不无条件重复执行**。随后只做改动路径的结构/落位核对（用 `python openspec/scripts/check-workflow.py --change-dir` 指向当前变更目录，`changeRoot` 由 `openspec status --change 变更名 --json` 取得），以及改动文件或受影响包的适用静态规则（如适用的 `gofmt -l <改动文件>`、`go vet ./<受影响包>/...` 或规则命令）；失败即修复并只重跑受影响的检查。**不逐任务运行全量门禁**（`bash openspec/scripts/run-workflow-gates.sh`、`bash openspec/scripts/run-gates.sh`、`go vet ./...`）或全量测试；本地全量门禁只在批次收敛后的 `VERIFICATION` 运行一次 `bash openspec/scripts/run-gates.sh`，CI 按分项执行全量检查。未配置、未运行或无法在任务内定向的检查不得写成通过，并应说明留待全量验收。
   - 批次收敛后的全量验收或 CI 运行 `go run ./openspec/scripts/rulecheck`；它已跨平台处理换行并对修改文件做 gofmt 比较，不得只看某个格式化命令的退出码；若输出任何发现，先修复再复核。
-  - 主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir <changeDir> --task <TaskID>`，记录返回的 `tree:<sha>`、manifest、审查包与候选文件快照目录。候选只包含本任务 `Files` 的修改、新增（含未跟踪）和删除，不修改真实 index/HEAD。随后运行 `python -X utf8 openspec/scripts/sdd_candidate.py record --change-dir <changeDir> --task <TaskID> --manifest <候选目录>/manifest.json`，从 manifest 和 `implementer-result.json` 自动回填 `复核候选`、`实现者` 与 `行为证据`（命令、退出码、证据位置）；不写 `复核者`、规范证据表结论/证据或勾选状态。
-  - 主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir <changeDir> --task <TaskID> --role reviewer --manifest <候选目录>/manifest.json` 生成 `dispatch-reviewer.md`，再派发 fresh、非实现者审查者；生成件已含完整任务块、候选 ID、manifest、审查包和候选文件快照路径。审查者本人读取 `.agents/rules/` 中适用的规范原文，逐条对照「规范条款」并按下表填写每个叶子条款的结论、文件位置或证据。实现者自检不能替代；审查对象不是提交区间，不要求先提交；复核判断不由脚本代填。
+  - 主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir <changeDir> --task <TaskID>`。在任务基线对应的工作树中，用 `implementer-result.json` 内的固定基线生成 `tree:<sha>`、manifest、审查包和候选文件快照，回填复核候选、实现者和行为证据，并生成 `dispatch-reviewer.md`。旧结果缺基线时须明确传入实际受测的 `--base <revision>`，已有基线时显式值必须一致。候选只含该任务 `Files` 的实际改动（含未跟踪新增）。
+  - 把生成的派发材料交给 fresh、非实现者审查者。审查者本人阅读适用规范原文，逐条对照条款回报候选 ID、署名、结论及文件位置或证据。实现者自检不能代替独立复核。主执行者确认回报的候选 ID 与任务记录一致后，回填实际复核结果。
   - 审查不通过时，集中收集问题并按依赖顺序修复，重做受影响的定向验证与检查，按新候选复查受影响改动。按 SDD 修复循环最多 5 轮；仍不通过则停止并报告未通过条款、差异与阻塞原因，不提交、不勾选，不以 ruling / parked 放行。
   - 无独立审查者时，规范证据记「未验证」并停止；机械检查或测试通过不能替代独立复核。
   - 行为与规范结论分别写入下方证据；本步骤只做任务内定向验证和规范复核，不触发正式验收。
@@ -67,11 +67,11 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest <候选目录>/manifest.json --commit HEAD
   ```
   提交后校验非零时，不判任务通过。
-- **行为证据**：命令 `<cmd>`；退出码 `<0/nonzero>`；证据位置 `<文件:行 或命令输出定位>`（多个命令或位置可重复本行；由 `record` 自动回填）。
+- **行为证据**：命令 `<cmd>`；退出码 `<0/nonzero>`；证据位置 `<文件:行 或命令输出定位>`（多个命令或位置可重复本行；由 `prepare-review` 自动回填）。
 - **规范证据**：
   - 实现者：`<实现者标识>`
   - 复核者：`<非实现者标识>`
-  - 复核候选：`tree:<40或64位小写十六进制SHA>`（由 `sdd_candidate.py snapshot` 返回，必须与审查包一致）
+  - 复核候选：`tree:<40或64位小写十六进制SHA>`（必须与 `prepare-review` 生成的审查包一致）
   <!-- 每条绑定的叶子条款复制一行；不得省略；勾选前每行结论必须为通过且证据非空。 -->
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |

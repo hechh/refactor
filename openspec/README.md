@@ -153,49 +153,27 @@ openspec validate <change-name> --strict
 
 ### 4.2 每个任务的执行循环
 
-主执行者、实现者、复核者各司其职：
-
-```text
-记录任务基线 BASE
-  -> dispatch --role implementer 从任务块生成实现者派发材料
-  -> 实现者实现、受影响测试与路径/规则检查，写 implementer-result.json，停在未提交候选（不得 commit）
-  -> 主执行者生成候选 snapshot（tree:<sha> + manifest + review + files）
-  -> record 回填复核候选、实现者和行为证据
-  -> dispatch --role reviewer 生成审查者派发材料
-  -> fresh、非实现者复核者逐条审查不可变候选并填写判断
-       -> 不通过：修复 -> 更新结果 -> 重新 snapshot -> record -> dispatch -> 复审，最多 5 轮
-       -> 通过：主执行者回填复核者结论与证据并勾选
-  -> 主执行者只提交已复核文件与本变更记录
-  -> 主执行者运行 verify，确认提交内容与已复核候选一致
-```
-
-任务开始时主执行者从任务块生成实现者派发材料，不再手工复制；实现完成后 `snapshot`，再用 `record` 回填，再生成审查者派发材料：
+主执行者在实现开始前运行派发命令。首次派发默认把 `HEAD` 解析为完整提交，也可用 `--base <revision>` 指定。重新派发沿用结果文件中已固定的基线。
 
 ```powershell
-# 1. 从完整 Task 块生成实现者派发材料，并创建 implementer-result.json 骨架
 python -X utf8 openspec/scripts/sdd_candidate.py dispatch `
   --change-dir openspec/changes/<change-name> `
   --task <TaskID> --role implementer
-
-# 2. 实现完成后生成不可变候选，再回填候选 ID、实现者和行为证据
-python -X utf8 openspec/scripts/sdd_candidate.py snapshot `
-  --change-dir openspec/changes/<change-name> `
-  --task <TaskID> --base <BASE>
-python -X utf8 openspec/scripts/sdd_candidate.py record `
-  --change-dir openspec/changes/<change-name> `
-  --task <TaskID> `
-  --manifest .superpowers/sdd/<change-name>/task-<TaskID>/candidate-<short>/manifest.json
-
-# 3. 生成审查者派发材料（含完整任务块、候选、manifest、审查包和快照路径）
-python -X utf8 openspec/scripts/sdd_candidate.py dispatch `
-  --change-dir openspec/changes/<change-name> `
-  --task <TaskID> --role reviewer `
-  --manifest .superpowers/sdd/<change-name>/task-<TaskID>/candidate-<short>/manifest.json
 ```
 
-定向验证前后，按派发说明用同一任务基线运行 `snapshot --id-only`。该命令检查受测工作树中的已跟踪文件与非忽略新增文件是否与候选一致，允许本变更记录和执行草稿发生变化。若出现候选范围外的代码或测试输入改动，先隔离再验证。两次 ID 一致时，将它和实际命令、退出码及证据位置填入生成的 `implementer-result.json` 骨架。交接时简报状态和仍待处理的问题，命令结果以 JSON 为准。
+将生成的 `dispatch-implementer.md` 交给实现者。定向验证前后，运行派发材料中已带固定基线的 `snapshot --id-only`。该命令核对已跟踪文件和非忽略的新增文件，允许本变更记录和执行草稿发生变化。发现候选范围外的代码或测试输入改动时，先隔离再验证。两次 ID 一致时，在 `implementer-result.json` 骨架中保留工具写入的 `base`，填入受测候选及实际命令、退出码和证据位置。实现者停在未提交候选，简报状态和待处理事项。
 
-`record` 核对实现结果中的 `candidate` 与审查快照一致后，回填复核候选、实现者和行为证据。候选变化后，若仍留有复核者、逐条复核证据或复核/提交勾选，脚本会拒绝回填。由主执行者先撤回失效证据，再为新候选记录结果并送审。历史实现结果缺少 `candidate` 时，重新取得与当前候选匹配的验证结果。
+实现者完成后，主执行者运行：
+
+```powershell
+python -X utf8 openspec/scripts/sdd_candidate.py prepare-review `
+  --change-dir openspec/changes/<change-name> `
+  --task <TaskID>
+```
+
+该命令使用结果中的固定基线生成未提交候选，回填候选、实现者与行为证据，并生成 `dispatch-reviewer.md`。当前工作树的 `HEAD` 必须与固定基线一致。可用 `--result <path>` 指定结果文件，用 `--json` 获取机器可读输出。历史结果缺少 `base` 时，传入实际受测基线 `--base <revision>`。同时提供时两个基线必须一致。历史结果缺少 `candidate` 时，重新取得与当前候选匹配的验证结果。
+
+诊断时也可逐步运行 `snapshot --base <固定基线>`、`record --manifest <manifest.json>` 与 `dispatch --role reviewer --manifest <manifest.json>`，各命令均传入同一 `--change-dir` 与 `--task`。候选变化时先撤回失效的旧复核证据与勾选，再使用新验证结果准备复审。
 
 任务内 Step 2 执行受影响测试或定向检查。Step 3 核对 Step 2 的结果，仅在后续改动影响结果时重跑，并检查当前变更的结构、落位和改动路径的适用规则。全量检查在候选收敛后执行，见第 5 节。
 
@@ -209,13 +187,12 @@ python -X utf8 openspec/scripts/sdd_candidate.py dispatch `
 
 #### 生成候选
 
-`snapshot` 输出如下，可加 `--json` 获取机器可读结果。
+`prepare-review` 返回候选和基线，并生成以下复核材料。
 
-- 候选标识：`tree:<sha>`
-- 基线提交
 - `manifest.json`
 - 审查包 `review.md`
 - 候选文件快照目录 `files/`
+- 审查者派发文件 `dispatch-reviewer.md`
 
 默认输出在 `.superpowers/sdd/<change-name>/task-<TaskID>/candidate-<short>/`。
 
@@ -229,11 +206,11 @@ python -X utf8 openspec/scripts/sdd_candidate.py dispatch `
 
 #### 独立复核
 
-- 主执行者运行 `dispatch --role reviewer --manifest <候选目录>/manifest.json` 生成审查者派发材料，再派发 **fresh、非实现者** 审查者；生成件已含完整任务块、候选 ID、manifest、审查包和候选文件快照目录。
+- 主执行者把 `prepare-review` 生成的派发文件交给 **fresh、非实现者** 审查者。生成件包含完整任务块、候选 ID、manifest、审查包和候选文件快照目录。
 - 审查者读实际候选快照和规范原文，逐条核对绑定叶子条款，给出 `通过/不通过/未验证`、文件位置或证据。
 - 行为证据和规范证据分别记录；测试通过不能代替规范复核。
 - 修复在实现者侧进行，审查者不改文件、不提交、不再派生审查者。
-- 同一任务最多 5 轮；仍不通过就停止并报告，不提交、不勾选，不能用 ruling/parked 放行。
+- 审查不通过时，实现者集中修复并重跑受影响的定向验证，主执行者再次运行 `prepare-review`，派发新候选复审。最多 5 轮，仍不通过即停止并报告，不提交、不勾选。
 - 无独立审查者时，规范证据记「未验证」并停止，不提交、不勾选。
 
 #### 回填证据与提交
@@ -263,17 +240,7 @@ python -X utf8 openspec/scripts/sdd_candidate.py verify `
 
 退出码非零时，不得进入下一任务，也不得判该任务通过。
 
-### 4.3 SDD 禁止事项
-
-以下做法在本仓库不合规：
-
-- 要求实现者先 `git commit`，再按 `BASE..HEAD` 做任务审查。
-- 用上游 `review-package` 提交区间代替未提交候选快照。
-- 审查者只看实现者摘要、测试退出码或总体印象。
-- 复核后又修改候选，却沿用旧候选的复核证据提交。
-- 达到 5 轮上限后用 ruling、parked finding 或“不影响 AC”自行放行。
-- 把 `.superpowers/sdd` 的 ledger、报告或审查包当作 `tasks.md` / `acceptance.md` 的正式证据。
-- 手抄任务块或候选路径代替 `dispatch`；用脚本代填 `复核者` 的逐条判断或绕过独立复核。
+上游 SDD 的优先级、禁止事项和停线条件见[本地执行适配](../.agents/skills/openspec-sdd-enterprise/SKILL.md#1-优先级与禁用项)。
 
 ## 5. 正式验证与验收
 

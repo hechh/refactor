@@ -20,60 +20,33 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 # Keep checks from creating untracked files in the task worktree.
 sys.dont_write_bytecode = True
-from workflow_task import RUN_COMMAND_RE, TaskBlock, iter_task_blocks, mask_fenced_code
+from workflow_task import (
+    RUN_COMMAND_RE,
+    TaskBlock,
+    TaskDeclarations,
+    TaskFilesError,
+    iter_task_blocks,
+    mask_fenced_code,
+    parse_files,
+)
 
 
 TREE_CANDIDATE_RE = re.compile(r"^tree:([0-9a-f]{40}|[0-9a-f]{64})$")
 PLACEHOLDER_RE = re.compile(r"\{\{([A-Z_]+)\}\}")
-TASK_FILES_RE = re.compile(
-    r"^[ \t]*\*\*Files:\*\*[ \t]*\r?\n(.*?)(?=^[ \t]*\*\*(?:规范条款：|Interfaces:)\*\*|\Z)",
-    re.MULTILINE | re.DOTALL,
-)
-TASK_FILE_ENTRY_RE = re.compile(
-    r"^[ \t]*[-*][ \t]+([\w-]+):[ \t]*(.*?)(?=^[ \t]*[-*][ \t]+|\Z)",
-    re.MULTILINE | re.DOTALL,
-)
-CODESPAN_RE = re.compile(r"`([^`]+)`")
-NO_TEST_FILE_RE = re.compile(
-    r"^`?(?:无(?:自动化)?测试|无需测试|不适用|无|none|n/a|-)`?(?:$|[\s，,（(：:；;])",
-    re.IGNORECASE,
-)
-WRITE_ACTIONS = {
-    "create",
-    "modify",
-    "update",
-    "test",
-    "delete",
-    "remove",
-    "generate",
-    "generated",
-    "rename",
-    "move",
-}
-FORBIDDEN_PATH_CHARS = set("\\\r\n\t\0*?[")
 
 
 class CandidateError(RuntimeError):
     """A user-facing candidate creation or verification failure."""
-
-
-@dataclass
-class TaskDeclarations:
-    actions_by_path: Dict[str, List[str]] = field(default_factory=dict)
-    rename_groups: List[List[str]] = field(default_factory=list)
-
-    @property
-    def paths(self) -> List[str]:
-        return list(self.actions_by_path)
 
 
 def decode(data: bytes) -> str:
@@ -84,57 +57,12 @@ def strip_comments(text: str) -> str:
     return re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
 
 
-def validate_task_path(raw: str) -> str:
-    path = raw.strip()
-    if not path or path.startswith("/") or re.match(r"^[A-Za-z]:", path):
-        raise CandidateError(f"任务路径必须是仓库相对路径: {raw!r}")
-    if any(char in FORBIDDEN_PATH_CHARS for char in path):
-        raise CandidateError(f"任务路径包含不支持的字符: {raw!r}")
-    parts = path.split("/")
-    if any(part in {"", ".", ".."} for part in parts):
-        raise CandidateError(f"任务路径必须是规范化文件路径且不能以 / 结尾: {raw!r}")
-    return path
-
-
 def parse_task_files(tasks_text: str, task_id: str) -> TaskDeclarations:
-    files_matches = TASK_FILES_RE.findall(find_task_block(tasks_text, task_id).body)
-    if not files_matches:
-        raise CandidateError(f"Task {task_id} 缺少 **Files:** 块")
-
-    declarations = TaskDeclarations()
-    errors: List[str] = []
-    for files in files_matches:
-        for action, details in TASK_FILE_ENTRY_RE.findall(strip_comments(files)):
-            action_key = action.casefold()
-            if action_key not in WRITE_ACTIONS:
-                continue
-            details = details.strip()
-            if action_key == "test" and NO_TEST_FILE_RE.match(details):
-                continue
-            found = CODESPAN_RE.findall(details)
-            if not found:
-                errors.append(f"Task {task_id} Files 的 {action} 条目缺少反引号路径: {details!r}")
-                continue
-            found_paths: List[str] = []
-            for raw in found:
-                try:
-                    path = validate_task_path(raw)
-                except CandidateError as exc:
-                    errors.append(str(exc))
-                    continue
-                found_paths.append(path)
-                declared_actions = declarations.actions_by_path.setdefault(path, [])
-                if action_key not in declared_actions:
-                    declared_actions.append(action_key)
-            if action_key in {"rename", "move"}:
-                if len(found_paths) != 2:
-                    errors.append(
-                        f"Task {task_id} Files 的 {action} 必须用两个反引号路径列出源和目标: {details!r}"
-                    )
-                else:
-                    declarations.rename_groups.append(found_paths)
-    if errors:
-        raise CandidateError("\n".join(errors))
+    task = find_task_block(tasks_text, task_id)
+    try:
+        declarations = parse_files(task)
+    except TaskFilesError as exc:
+        raise CandidateError(str(exc)) from exc
     if not declarations.paths:
         raise CandidateError(f"Task {task_id} 的 Files 没有可生成候选的写入或测试路径")
     return declarations
@@ -331,11 +259,39 @@ def fill_placeholders(template: str, values: Dict[str, str]) -> str:
     return rendered
 
 
-def write_result_template(path: Path, task_id: str, commands: Sequence[str]) -> bool:
-    if path.exists():
-        return False
+def read_implementer_result(path: Path, task_id: str) -> Dict[str, object]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CandidateError(f"无法读取实现结果记录: {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise CandidateError("实现结果记录必须是 JSON 对象。")
+    if str(data.get("task")) != task_id:
+        raise CandidateError(f"实现结果记录属于 Task {data.get('task')}，不是 Task {task_id}。")
+    return data
+
+
+def resolve_result_base(
+    repo: Path, revision: Optional[str], report: Dict[str, object], *, use_head: bool
+) -> str:
+    pinned = report.get("base")
+    if pinned is not None:
+        if not isinstance(pinned, str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", pinned):
+            raise CandidateError("实现结果记录的 base 必须是固定基线的完整提交 ID。")
+        if git_text(repo, ["rev-parse", "--verify", f"{pinned}^{{commit}}"]) != pinned:
+            raise CandidateError("实现结果记录的 base 必须直接指向提交。")
+        if revision and git_text(repo, ["rev-parse", "--verify", f"{revision}^{{commit}}"]) != pinned:
+            raise CandidateError(f"--base 与实现结果记录的固定基线 {pinned} 不一致。")
+        return pinned
+    if not revision and not use_head:
+        raise CandidateError("实现结果记录缺少固定基线。请为旧记录显式指定执行验证时的 --base。")
+    return git_text(repo, ["rev-parse", "--verify", f"{revision or 'HEAD'}^{{commit}}"])
+
+
+def write_result_template(path: Path, task_id: str, base: str, commands: Sequence[str]) -> None:
     payload = {
         "task": task_id,
+        "base": base,
         "candidate": "",
         "implementer": "",
         "commands": [
@@ -345,7 +301,6 @@ def write_result_template(path: Path, task_id: str, commands: Sequence[str]) -> 
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return True
 
 
 def resolve_manifest_path(raw: str) -> Path:
@@ -448,10 +403,11 @@ def check_test_worktree(repo: Path, env: Dict[str, str], change_path: str) -> No
         )
 
 
-def snapshot_command(args: argparse.Namespace) -> Dict[str, str]:
+def snapshot_command(args: argparse.Namespace, *, tasks_text: Optional[str] = None) -> Dict[str, str]:
     repo = discover_repo()
     change_dir, change_rel = resolve_change_dir(repo, args.change_dir)
-    tasks_text = (change_dir / "tasks.md").read_text(encoding="utf-8-sig")
+    if tasks_text is None:
+        tasks_text = (change_dir / "tasks.md").read_text(encoding="utf-8-sig")
     declarations = parse_task_files(tasks_text, args.task)
     paths = declarations.paths
     base = git_text(repo, ["rev-parse", "--verify", f"{args.base}^{{commit}}"])
@@ -565,10 +521,11 @@ def validate_manifest_candidate(repo: Path, manifest: Dict[str, object]) -> str:
     return candidate
 
 
-def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
+def dispatch_command(args: argparse.Namespace, *, tasks_text: Optional[str] = None) -> Dict[str, object]:
     repo = discover_repo()
     change_dir, change_rel = resolve_change_dir(repo, args.change_dir)
-    tasks_text = (change_dir / "tasks.md").read_text(encoding="utf-8-sig")
+    if tasks_text is None:
+        tasks_text = (change_dir / "tasks.md").read_text(encoding="utf-8-sig")
     match = find_task_block(tasks_text, args.task)
     task_block = match.text.rstrip("\n")
     stage = dispatch_stage(change_dir)
@@ -580,6 +537,7 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
         "TASK_BLOCK": task_block,
     }
     result: Dict[str, object] = {"role": args.role, "task": args.task}
+    pending_result = None
 
     if args.role == "implementer":
         if args.manifest:
@@ -587,26 +545,32 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
         template_path = repo / ".agents" / "skills" / "openspec-sdd-enterprise" / "implementer-prompt.md"
         task_dir = task_scratch_dir(repo, change_dir, args.task)
         result_path = task_dir / "implementer-result.json"
+        existing = read_implementer_result(result_path, args.task) if result_path.exists() else None
+        base = resolve_result_base(repo, args.base, existing or {}, use_head=True)
+        if existing is None:
+            pending_result = result_path
         default_out = task_dir / "dispatch-implementer.md"
         identify = (
             'python -X utf8 openspec/scripts/sdd_candidate.py snapshot '
-            f'--change-dir "{change_dir}" --task {args.task} --id-only'
+            f'--change-dir "{change_dir}" --task {args.task} --base {base} --id-only'
         )
         values.update(
             {
                 "RUN_AND_EXPECTED": (
                     f"{extract_run_expectations(match.body)}\n\n"
                     f"在定向验证前后，用同一任务基线运行 {markdown_code(identify)} 计算受测候选 ID。"
-                    "如使用显式基线，两次都追加同一个 `--base`。如发现候选范围外改动，在隔离的工作树验证。"
-                    "使用已生成的 `implementer-result.json` 骨架，保留其中的 `candidate` 字段；"
+                    "如发现候选范围外改动，在隔离的工作树验证。"
+                    "使用已生成的 `implementer-result.json` 骨架，保留固定的 `base` 和 `candidate` 字段；"
                     "两次 ID 一致时填入实际受测的 ID。若代码或测试输入变化，重新验证受影响项。"
                     "不要把主执行者事后生成的 ID 填进旧结果。"
                 ),
                 "RESULT_PATH": str(result_path),
             }
         )
-        result["result"] = str(result_path)
+        result.update({"result": str(result_path), "base": base, "template_created": existing is None})
     else:
+        if args.base:
+            raise CandidateError("reviewer 派发的基线由 --manifest 决定。")
         if not args.manifest:
             raise CandidateError("reviewer 派发需要 --manifest（由 snapshot 返回）。")
         manifest_path = resolve_manifest_path(args.manifest)
@@ -660,10 +624,8 @@ def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
         raise CandidateError(f"派发模板不存在: {template_path}")
     rendered = fill_placeholders(template_path.read_text(encoding="utf-8"), values)
 
-    if args.role == "implementer":
-        result["template_created"] = write_result_template(
-            Path(str(result["result"])), args.task, extract_run_commands(match.body)
-        )
+    if pending_result is not None:
+        write_result_template(pending_result, args.task, base, extract_run_commands(match.body))
 
     out_path = Path(args.out).resolve() if args.out else default_out
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -719,7 +681,26 @@ def has_review_evidence(task_block: str) -> bool:
     return False
 
 
-def record_command(args: argparse.Namespace) -> Dict[str, object]:
+@dataclass(frozen=True)
+class RecordUpdate:
+    path: Path
+    original: bytes
+    updated: bytes
+    result: Dict[str, object]
+
+
+def implementer_result_path(repo: Path, change_dir: Path, args: argparse.Namespace) -> Path:
+    if args.result:
+        return Path(args.result).resolve()
+    return task_scratch_dir(repo, change_dir, args.task) / "implementer-result.json"
+
+
+def build_record_update(
+    args: argparse.Namespace,
+    *,
+    report_data: Optional[Dict[str, object]] = None,
+    tasks_raw: Optional[bytes] = None,
+) -> RecordUpdate:
     repo = discover_repo()
     change_dir, change_rel = resolve_change_dir(repo, args.change_dir)
     manifest_path = resolve_manifest_path(args.manifest)
@@ -735,7 +716,7 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
     candidate = validate_manifest_candidate(repo, manifest)
 
     tasks_path = change_dir / "tasks.md"
-    raw = tasks_path.read_bytes()
+    raw = tasks_path.read_bytes() if tasks_raw is None else tasks_raw
     has_bom = raw.startswith(b"\xef\xbb\xbf")
     decoded = raw.decode("utf-8-sig")
     newline = "\r\n" if "\r\n" in decoded else "\n"
@@ -749,21 +730,10 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
             "请先撤回复核者、逐条复核结论与证据以及复核/提交勾选，再为新候选记录结果并重新送审。"
         )
 
-    result_path = (
-        Path(args.result).resolve()
-        if args.result
-        else task_scratch_dir(repo, change_dir, args.task) / "implementer-result.json"
-    )
-    try:
-        report_data = json.loads(result_path.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise CandidateError(f"无法读取实现结果记录: {result_path}: {exc}") from exc
-    if not isinstance(report_data, dict):
-        raise CandidateError("实现结果记录必须是 JSON 对象。")
-    if str(report_data.get("task")) != args.task:
-        raise CandidateError(
-            f"实现结果记录属于 Task {report_data.get('task')}，不是 Task {args.task}。"
-        )
+    if report_data is None:
+        report_data = read_implementer_result(implementer_result_path(repo, change_dir, args), args.task)
+    if "base" in report_data and report_data["base"] != manifest["base"]:
+        raise CandidateError(f"实现结果记录的固定基线与候选基线 {manifest['base']} 不一致。")
     if report_data.get("candidate") != candidate:
         raise CandidateError(
             f"实现结果记录的 candidate 缺失或与候选 {candidate} 不一致。"
@@ -826,16 +796,71 @@ def record_command(args: argparse.Namespace) -> Dict[str, object]:
     encoded = new_text.replace("\n", newline)
     if has_bom:
         encoded = "\ufeff" + encoded
-    updated = encoded.encode("utf-8")
-    if updated != raw:
-        tasks_path.write_bytes(updated)
-    return {
+    result = {
         "task": args.task,
         "tasks_path": str(tasks_path),
         "candidate": candidate,
         "implementer": implementer,
         "commands": len(raw_commands),
     }
+    return RecordUpdate(tasks_path, raw, encoded.encode("utf-8"), result)
+
+
+def write_record_update(update: RecordUpdate) -> None:
+    if update.path.read_bytes() != update.original:
+        raise CandidateError("tasks.md 在准备回填期间发生变化。请重新核对任务后重试。")
+    if update.updated == update.original:
+        return
+
+    # Replace the record only after the full updated file can be written.
+    with tempfile.NamedTemporaryFile(dir=update.path.parent, prefix=".sdd-record-", delete=False) as stream:
+        temporary = Path(stream.name)
+    try:
+        temporary.write_bytes(update.updated)
+        temporary.chmod(stat.S_IMODE(update.path.stat().st_mode))
+        if update.path.read_bytes() != update.original:
+            raise CandidateError("tasks.md 在准备回填期间发生变化。请重新核对任务后重试。")
+        os.replace(temporary, update.path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def record_command(args: argparse.Namespace) -> Dict[str, object]:
+    update = build_record_update(args)
+    write_record_update(update)
+    return update.result
+
+
+def prepare_review_command(args: argparse.Namespace) -> Dict[str, object]:
+    repo = discover_repo()
+    change_dir, _ = resolve_change_dir(repo, args.change_dir)
+    report_path = implementer_result_path(repo, change_dir, args)
+    report = read_implementer_result(report_path, args.task)
+    base = resolve_result_base(repo, args.base, report, use_head=False)
+    head = git_text(repo, ["rev-parse", "--verify", "HEAD"])
+    if head != base:
+        raise CandidateError(
+            f"当前 HEAD {head} 与任务固定基线 {base} 不一致。请在任务基线对应的工作树送审。"
+        )
+
+    tasks_path = change_dir / "tasks.md"
+    tasks_raw = tasks_path.read_bytes()
+    snapshot = snapshot_command(argparse.Namespace(
+        change_dir=args.change_dir, task=args.task, base=base, out=None, id_only=False,
+    ), tasks_text=tasks_raw.decode("utf-8-sig"))
+    update = build_record_update(argparse.Namespace(
+        change_dir=args.change_dir, task=args.task, manifest=snapshot["manifest"], result=args.result,
+    ), report_data=report, tasks_raw=tasks_raw)
+    if tasks_path.read_bytes() != tasks_raw:
+        raise CandidateError("tasks.md 在准备回填期间发生变化。请重新核对任务后重试。")
+    dispatch = dispatch_command(argparse.Namespace(
+        change_dir=args.change_dir, task=args.task, role="reviewer", base=None,
+        manifest=snapshot["manifest"], out=None,
+    ), tasks_text=update.updated.decode("utf-8-sig").replace("\r\n", "\n"))
+    if git_text(repo, ["rev-parse", "--verify", "HEAD"]) != base:
+        raise CandidateError("准备复核材料期间 HEAD 已变化。请在任务基线对应的工作树重新送审。")
+    write_record_update(update)
+    return {**snapshot, **update.result, "dispatch": dispatch["dispatch"]}
 
 
 def verify_command(args: argparse.Namespace) -> Dict[str, str]:
@@ -944,6 +969,7 @@ def build_parser() -> argparse.ArgumentParser:
     dispatch.add_argument("--task", required=True, help="Task id from '### Task <id>:'")
     dispatch.add_argument("--role", required=True, choices=("implementer", "reviewer"))
     dispatch.add_argument("--manifest", help="snapshot manifest.json; required for --role reviewer")
+    dispatch.add_argument("--base", help="Git revision to pin for implementer dispatch (default: HEAD or existing pin)")
     dispatch.add_argument("--out", help="Dispatch file path (default: task scratch or candidate directory)")
     dispatch.add_argument("--json", action="store_true", help="Print machine-readable result")
     dispatch.set_defaults(func=dispatch_command)
@@ -958,6 +984,14 @@ def build_parser() -> argparse.ArgumentParser:
     record.add_argument("--json", action="store_true", help="Print machine-readable result")
     record.set_defaults(func=record_command)
 
+    prepare = subparsers.add_parser("prepare-review", help="Snapshot, record, and prepare independent review.")
+    prepare.add_argument("--change-dir", required=True, help="OpenSpec change directory containing tasks.md")
+    prepare.add_argument("--task", required=True, help="Task id from '### Task <id>:'")
+    prepare.add_argument("--base", help="Pinned baseline override for a legacy result without a base")
+    prepare.add_argument("--result", help="Implementer result JSON (default: task scratch implementer-result.json)")
+    prepare.add_argument("--json", action="store_true", help="Print machine-readable result")
+    prepare.set_defaults(func=prepare_review_command)
+
     verify = subparsers.add_parser("verify", help="Verify a commit still contains the reviewed candidate payload.")
     verify.add_argument("--manifest", required=True, help="manifest.json written by snapshot")
     verify.add_argument("--commit", default="HEAD", help="Commit to verify (default: HEAD)")
@@ -971,7 +1005,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
         result = args.func(args)
-    except CandidateError as exc:
+    except (CandidateError, OSError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
     if args.json:
@@ -994,6 +1028,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"已回填：{result['tasks_path']}（候选 {result['candidate']}，"
             f"{result['commands']} 条命令）"
         )
+    elif args.command == "prepare-review":
+        print(f"候选：{result['candidate']}（基线 {result['base']}）")
+        print(f"审查者派发材料：{result['dispatch']}")
+        print(f"manifest：{result['manifest']}")
     else:
         print(
             f"✓ 提交 {result['commit']} 与已复核候选 {result['candidate']} 一致"

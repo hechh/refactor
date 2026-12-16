@@ -1,6 +1,6 @@
 # SDD 任务审查者派发模板
 
-> 本文件是 `sdd_candidate.py dispatch --role reviewer --manifest <manifest.json>` 使用的提示模板；请直接使用生成的 `dispatch-reviewer.md`，不要手工复制任务块或改写占位符。
+> `prepare-review` 生成 `dispatch-reviewer.md`，分步排查时也可用 `sdd_candidate.py dispatch --role reviewer --manifest <manifest.json>`。使用生成件，保留任务块和候选信息。
 
 你是 `Task {{TASK_ID}}` 的 fresh、非实现者审查者。实际工作目录：`{{WORKDIR}}`；目标阶段：`{{STAGE}}`；变更目录：`{{CHANGE_DIR}}`。
 

@@ -8,6 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Dict, Sequence
+from unittest.mock import patch
+
+import sdd_candidate
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -184,6 +187,24 @@ class SddCandidateCase(unittest.TestCase):
             manifest,
             "--json",
         )
+
+    def prepare_review(self, *options: str) -> subprocess.CompletedProcess[str]:
+        return self.run_tool(
+            "prepare-review", "--change-dir", "openspec/changes/demo", "--task", "1.1", "--json", *options,
+        )
+
+    def handoff_result(self, candidate: str, *, base: bool = True) -> Path:
+        data = {
+            "task": "1.1",
+            "candidate": candidate,
+            "implementer": "implementer-agent",
+            "commands": [{"command": "check-task", "exit_code": 0, "evidence": ["src/a.txt:1"]}],
+        }
+        if base:
+            data["base"] = self.base
+        path = ".superpowers/sdd/demo/task-1.1/implementer-result.json"
+        self.write(path, json.dumps(data))
+        return self.repo / path
 
     def candidate_content(self, tree: str, relative: str) -> str:
         shown = self.git("show", f"{tree}:{relative}", check=False)
@@ -461,10 +482,13 @@ class SddCandidateCase(unittest.TestCase):
         self.assertIn(str(self.repo), dispatch)
         self.assertIn("目标阶段：`治理`", dispatch)
         self.assertIn("implementer-result.json", dispatch)
+        self.assertIn(f"--base {self.base} --id-only", dispatch)
         self.assertNotIn("implementer-report.md", dispatch)
         self.assertNotIn("report", data)
         result_data = json.loads(Path(data["result"]).read_text(encoding="utf-8"))
         self.assertEqual(result_data["task"], "1.1")
+        self.assertEqual(data["base"], self.base)
+        self.assertEqual(result_data["base"], self.base)
         self.assertEqual(result_data["candidate"], "")
         self.assertEqual(
             result_data["commands"][0]["command"],
@@ -522,6 +546,129 @@ class SddCandidateCase(unittest.TestCase):
             self.assertNotIn(command, dispatch)
         result_data = json.loads(Path(data["result"]).read_text(encoding="utf-8"))
         self.assertEqual(result_data["commands"], [])
+
+    def test_prepare_review_matches_manual_handoff_and_can_be_repeated(self) -> None:
+        task_path = "openspec/changes/demo/tasks.md"
+        tasks = handoff_task_document(["- Modify: `src/a.txt`"])
+        self.write(task_path, tasks)
+        snapshot = self.snapshot()
+        self.handoff_result(snapshot["candidate"])
+        manual_record = self.record(snapshot["manifest"])
+        self.assertEqual(manual_record.returncode, 0, manual_record.stderr)
+        expected = (self.repo / task_path).read_bytes()
+        manual_dispatch = self.run_tool(
+            "dispatch", "--change-dir", "openspec/changes/demo", "--task", "1.1",
+            "--role", "reviewer", "--manifest", snapshot["manifest"], "--json",
+        )
+        self.assertEqual(manual_dispatch.returncode, 0, manual_dispatch.stderr)
+        expected_dispatch = Path(json.loads(manual_dispatch.stdout)["dispatch"]).read_bytes()
+        self.write(task_path, tasks)
+        status = self.git("status", "--short", "--", "src", "other").stdout
+
+        prepared = self.prepare_review()
+        self.assertEqual(prepared.returncode, 0, prepared.stderr)
+        result = json.loads(prepared.stdout)
+        self.assertEqual(result["candidate"], snapshot["candidate"])
+        self.assertEqual(result["base"], self.base)
+        self.assertEqual((self.repo / task_path).read_bytes(), expected)
+        self.assertEqual(Path(result["dispatch"]).read_bytes(), expected_dispatch)
+        self.assertEqual(self.git("status", "--short", "--", "src", "other").stdout, status)
+        self.assertEqual(self.git("rev-parse", "HEAD").stdout.strip(), self.base)
+
+        repeated = self.prepare_review()
+        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        self.assertEqual(json.loads(repeated.stdout), result)
+        self.assertEqual((self.repo / task_path).read_bytes(), expected)
+        self.assertEqual(Path(result["dispatch"]).read_bytes(), expected_dispatch)
+
+    def test_prepare_review_keeps_task_record_on_stale_evidence_or_bad_reviewer_template(self) -> None:
+        task_path = "openspec/changes/demo/tasks.md"
+        self.write(task_path, handoff_task_document(["- Modify: `src/a.txt`"]))
+        old_snapshot = self.snapshot()
+        self.handoff_result(old_snapshot["candidate"])
+        self.write("src/a.txt", "changed after test\n")
+        current = self.snapshot()
+        self.assertNotEqual(current["candidate"], old_snapshot["candidate"])
+        initial = (self.repo / task_path).read_bytes()
+
+        stale_result = self.prepare_review()
+        self.assertNotEqual(stale_result.returncode, 0)
+        self.assertIn("candidate", stale_result.stderr)
+        self.assertEqual((self.repo / task_path).read_bytes(), initial)
+        self.assertFalse(Path(current["manifest"]).with_name("dispatch-reviewer.md").exists())
+
+        self.handoff_result(current["candidate"])
+        self.write(".agents/skills/openspec-sdd-enterprise/task-reviewer-prompt.md", "{{UNKNOWN_FIELD}}\n")
+        bad_dispatch = self.prepare_review()
+        self.assertNotEqual(bad_dispatch.returncode, 0)
+        self.assertIn("UNKNOWN_FIELD", bad_dispatch.stderr)
+        self.assertEqual((self.repo / task_path).read_bytes(), initial)
+        self.assertFalse(Path(current["manifest"]).with_name("dispatch-reviewer.md").exists())
+
+    def test_prepare_review_rejects_base_drift_and_uses_explicit_base_for_legacy_result(self) -> None:
+        task_path = "openspec/changes/demo/tasks.md"
+        self.write(task_path, handoff_task_document(["- Modify: `src/a.txt`"]))
+        snapshot = self.snapshot()
+        self.handoff_result(snapshot["candidate"], base=False)
+        initial = (self.repo / task_path).read_bytes()
+        without_base = self.prepare_review()
+        self.assertNotEqual(without_base.returncode, 0)
+        self.assertIn("--base", without_base.stderr)
+        self.assertEqual((self.repo / task_path).read_bytes(), initial)
+        legacy = self.prepare_review("--base", self.base)
+        self.assertEqual(legacy.returncode, 0, legacy.stderr)
+
+        self.handoff_result(snapshot["candidate"])
+        recorded = (self.repo / task_path).read_bytes()
+        self.git("commit", "--allow-empty", "--only", "-q", "-m", "advance baseline")
+        moved = self.prepare_review()
+        self.assertNotEqual(moved.returncode, 0)
+        self.assertIn("HEAD", moved.stderr)
+        self.assertEqual((self.repo / task_path).read_bytes(), recorded)
+
+    def test_prepare_review_rejects_plan_changed_during_snapshot(self) -> None:
+        task_path = "openspec/changes/demo/tasks.md"
+        tasks = handoff_task_document(["- Modify: `src/a.txt`"])
+        changed_tasks = tasks.replace("src/a.txt", "other/keep.txt")
+        self.write(task_path, tasks)
+        snapshot = self.snapshot()
+        self.handoff_result(snapshot["candidate"])
+        args = sdd_candidate.build_parser().parse_args([
+            "prepare-review", "--change-dir", str(self.repo / "openspec/changes/demo"), "--task", "1.1",
+        ])
+        make_snapshot = sdd_candidate.snapshot_command
+
+        def edit_plan_after_snapshot(snapshot_args, *, tasks_text=None):
+            result = make_snapshot(snapshot_args, tasks_text=tasks_text)
+            self.write(task_path, changed_tasks)
+            return result
+
+        with patch.object(sdd_candidate, "discover_repo", return_value=self.repo):
+            with patch.object(sdd_candidate, "snapshot_command", side_effect=edit_plan_after_snapshot):
+                with self.assertRaisesRegex(sdd_candidate.CandidateError, r"tasks\.md.*发生变化"):
+                    sdd_candidate.prepare_review_command(args)
+        self.assertEqual((self.repo / task_path).read_text(encoding="utf-8"), changed_tasks)
+        self.assertFalse(Path(snapshot["manifest"]).with_name("dispatch-reviewer.md").exists())
+
+    def test_prepare_review_rejects_previous_review_for_a_different_candidate(self) -> None:
+        task_path = "openspec/changes/demo/tasks.md"
+        tasks = handoff_task_document(["- Modify: `src/a.txt`"])
+        self.write(task_path, tasks)
+        previous = self.snapshot()
+        tasks = tasks.replace("tree:<完整sha>", previous["candidate"])
+        tasks = tasks.replace("<非实现者标识>", "reviewer-agent")
+        tasks = tasks.replace("- [ ] **Step 3:", "- [x] **Step 3:")
+        self.write(task_path, tasks)
+        original = (self.repo / task_path).read_bytes()
+        self.write("src/a.txt", "changed after review\n")
+        current = self.snapshot()
+        self.handoff_result(current["candidate"])
+
+        result = self.prepare_review()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("撤回", result.stderr)
+        self.assertEqual((self.repo / task_path).read_bytes(), original)
+        self.assertFalse(Path(current["manifest"]).with_name("dispatch-reviewer.md").exists())
 
     def test_dispatch_reviewer_requires_manifest_and_renders_candidate_paths(self) -> None:
         self.write(

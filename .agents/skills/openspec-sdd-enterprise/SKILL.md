@@ -12,7 +12,7 @@ description: "在本仓库使用 subagent-driven-development 执行 tasks v3 提
 使用 Superpowers SDD 时，`tasks.md` v3 的完整任务块和本适配技能覆盖上游冲突步骤：
 
 - **禁止**要求实现者先提交，或把“实现者已提交”作为进入审查的前提。实现者完成实现与定向验证后停在未提交候选。
-- **禁止**用上游 `review-package PLAN BASE HEAD` 的提交区间作为逐任务审查对象；改用本地 `sdd_candidate.py snapshot` 的 `tree:<sha>`。
+- **禁止**用上游 `review-package PLAN BASE HEAD` 的提交区间作为逐任务审查对象。审查以 `prepare-review` 生成的 `tree:<sha>` 为准。
 - 上游“达到轮次上限后记录 ruling / parked finding 继续”的出口不适用。最多 5 轮仍不通过即停止，不提交、不勾选；规范冲突或例外按 `AGENTS.md` 处理，控制器不得自行放宽。
 - 上游 ledger / 报告 / 审查包只保存在 `.superpowers/sdd` 作为草稿，不是任务清单、验收证据或验收依据。
 - 无 fresh、非实现者审查者时，规范证据记「未验证」并停止，不提交、不勾选。
@@ -21,27 +21,12 @@ description: "在本仓库使用 subagent-driven-development 执行 tasks v3 提
 
 ## 2. 每个任务的执行循环
 
-1. **确定基线与派发输入。** 主执行者记录任务开始前的基线 `BASE=$(git rev-parse HEAD)`，确认实际工作目录、变更目录、Task ID 和目标阶段。运行 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir <changeDir> --task <TaskID> --role implementer`：脚本从 `tasks.md` 提取完整任务块并填充 [implementer-prompt.md](implementer-prompt.md) 模板，生成 `dispatch-implementer.md` 与 `implementer-result.json` 骨架。把生成的派发文件交给实现者，不手工复制任务块，不改写模板原始占位符；每个子 Agent 仍本人读取规范原文。
-2. **派发实现者。** 使用脚本生成的实现者派发文件。实现者只改任务声明路径，完成实现与 Step 2 的定向验证/检查；Step 3 先核对 Step 2 的结果，仅后续改动影响结果时才重跑，并完成改动路径、受影响包和适用规则的写后自查，**不逐任务运行全量门禁或全量测试，不得执行 `git commit`，不得派生审查者**；将实际命令结果、退出码和证据位置写入 `implementer-result.json`。主执行者核对 `git status --short --untracked-files=all` 与任务范围。
-3. **生成不可变候选。** 主执行者执行：
+命令示例见[工作流使用说明](../../../openspec/README.md#42-每个任务的执行循环)。
 
-   ```sh
-   python -X utf8 openspec/scripts/sdd_candidate.py snapshot \
-     --change-dir <changeDir> --task <TaskID> --base "$BASE"
-   ```
-
-   工具只按任务 `Files` 限域从真实工作树创建 `tree:<sha>`，同时写出审查包与文件快照。它不修改真实 index、HEAD、分支或既有无暂存改动。候选生成后任何实现文件变化都会产生新 `tree:<sha>`，旧审查结论失效。随后运行 `python -X utf8 openspec/scripts/sdd_candidate.py record --change-dir <changeDir> --task <TaskID> --manifest <候选目录>/manifest.json`：它从 manifest 和 `implementer-result.json` 自动回填 `复核候选`、`实现者` 与 `行为证据`（命令、退出码、证据位置），不修改 `复核者`、规范证据表的逐条结论/证据或勾选状态；结果文件缺失或字段不完整时非零退出。
-4. **派发 fresh 非实现者审查者。** 运行 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir <changeDir> --task <TaskID> --role reviewer --manifest <候选目录>/manifest.json` 生成 `dispatch-reviewer.md`（含完整任务块、候选 ID、manifest、`review.md` 与 `files/` 路径），把它交给 fresh、非实现者审查者。审查者必须读实际候选快照并本人读取适用规范原文，逐条对照绑定叶子条款给出结论与证据；不能只看实现者摘要、测试退出码或总体印象。
-5. **处理结论。** 全部绑定条款通过、行为与规范证据完整才进入提交。不通过时把具体条款、位置与偏差交给实现者修复，更新 `implementer-result.json`，重跑受影响的定向验证与检查，再执行 step 3 生成新候选并依次重新 `snapshot`、`record`、`dispatch --role reviewer`，只复审受影响改动。同一任务最多 5 轮；第 5 轮仍不通过即停止并报告，不提交、不勾选，不允许 ruling / parked 放行。
-6. **回填复核结论并提交已复核候选。** 仅复核通过后，独立复核者填写 `复核者`（与实现者不同标识）及每条绑定条款的结论与证据；主执行者核对并回填这些人工判断并勾选。控制器只提交已复核的任务文件和本变更证据/规划记录，不能把工作树或 index 中无关改动一并带入；使用显式路径的 `git commit --only -- <paths>`，不得用 `git add -A` 后直接提交。
-7. **验证提交仍是同一候选。** 提交后执行：
-
-   ```sh
-   python -X utf8 openspec/scripts/sdd_candidate.py verify \
-     --manifest <候选输出目录>/manifest.json --commit HEAD
-   ```
-
-   `verify` 要求提交是快照基线的直接子提交，任务声明路径的 mode/blob 与已复核树一致，且相对基线只变化任务声明路径与本变更记录目录。退出非零即不得进入下一任务，也不得判该候选通过。
+1. **派发实现。** 主执行者用 `sdd_candidate.py dispatch --role implementer` 固定任务基线，把生成的完整派发资料交给实现者。实现者本人读规，按 `Files` 限定写入范围，完成任务块内的定向验证与自查，将实际结果记入 `implementer-result.json` 后停在未提交候选。
+2. **准备独立复核。** 主执行者核对实际改动范围后运行 `prepare-review`，以结果中固定的基线生成候选、回填行为证据并生成审查者派发资料。把生成件交给 fresh、非实现者审查者。审查者读取适用规范原文，按所绑定条款逐条复核该候选并回报 ID、署名、结论和证据。
+3. **处理复核结果。** 有问题时集中返修并重跑受影响的定向验证，再运行 `prepare-review` 准备新候选复核。受旧候选影响的复核记录须先撤回。无独立审查或达到轮次上限时按第 1 节停止。
+4. **提交并校验。** 复核通过后，主执行者核对候选 ID，回填独立审查者的署名和逐条结论，按任务块仅提交已复核的文件和本变更记录。提交后运行 `sdd_candidate.py verify`。校验失败时停止，不进入下一任务。
 
 ## 3. 证据与阶段交接
 

@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 # Keep checks from creating untracked files in the task worktree.
 sys.dont_write_bytecode = True
-from workflow_task import RUN_COMMAND_RE, TaskBlock, iter_task_blocks
+from workflow_task import RUN_COMMAND_RE, TaskFilesError, iter_task_blocks, parse_files
 
 
 SKELETON_RE = re.compile(
@@ -39,19 +39,6 @@ DESIGN_REVIEW_RE = re.compile(
     re.MULTILINE | re.DOTALL,
 )
 PATH_RE = re.compile(r"^[\w.-]+(?:/[\w.-]+)*/?$")
-TASK_FILES_RE = re.compile(
-    r"^[ \t]*\*\*Files:\*\*[ \t]*\r?\n(.*?)(?=^[ \t]*\*\*(?:规范条款：|Interfaces:)\*\*|\Z)",
-    re.MULTILINE | re.DOTALL,
-)
-TASK_FILE_ENTRY_RE = re.compile(
-    r"^[ \t]*[-*][ \t]+([\w-]+):[ \t]*(.*?)(?=^[ \t]*[-*][ \t]+|\Z)",
-    re.MULTILINE | re.DOTALL,
-)
-TASK_WRITE_ACTIONS = {"create", "modify", "update", "test", "delete", "remove", "generate", "generated", "rename", "move"}
-NO_TEST_FILE_RE = re.compile(
-    r"^`?(?:无(?:自动化)?测试|无需测试|不适用|无|none|n/a|-)`?(?:$|[\s，,（(：:；;])",
-    re.IGNORECASE,
-)
 REVIEW_RE = re.compile(r"^## Review Focus[ \t]*\r?\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 CODESPAN_RE = re.compile(r"`([^`]+)`")
 FULL_GATE_SCRIPT_RE = re.compile(
@@ -1161,7 +1148,7 @@ def is_explicit_directory_path(relative: str) -> bool:
 
 
 def test_task_file_placement(
-    tasks: Sequence[TaskBlock], design: str, failures: List[str]
+    paths_by_task: Dict[str, List[str]], design: str, failures: List[str]
 ) -> None:
     placement_paths: set[str] = set()
     attribution_paths: set[str] = set()
@@ -1180,35 +1167,21 @@ def test_task_file_placement(
 
     design_paths = placement_paths | attribution_paths
     task_write_paths: set[str] = set()
-    for task in tasks:
-        for files in TASK_FILES_RE.findall(task.body):
-            for action, details in TASK_FILE_ENTRY_RE.findall(strip_comments(files)):
-                action_key = action.casefold()
-                if action_key not in TASK_WRITE_ACTIONS:
-                    continue
-                details = details.strip()
-                if action_key == "test" and NO_TEST_FILE_RE.match(details):
-                    continue
-                paths = CODESPAN_RE.findall(details)
-                if not paths and PATH_RE.fullmatch(details):
-                    paths = [details]
-                if not paths:
-                    failures.append(f"Task {task.task_id} Files must list a path for {action}.")
-                for raw in paths:
-                    relative = raw.strip()
-                    in_module = relative == "internal/module" or relative.startswith("internal/module/")
-                    if in_module and is_explicit_directory_path(relative):
-                        failures.append(
-                            f"Task {task.task_id} Files must name a file within the business module: {relative!r}"
-                        )
-                        continue
-                    task_write_paths.add(relative)
-                    eligible_paths = placement_paths if in_module else design_paths
-                    if relative not in eligible_paths:
-                        message = f"Task {task.task_id} Files path has no matching write entry in design.md: {relative!r}"
-                        if in_module:
-                            message += " (list the file as a write in the placement table)"
-                        failures.append(message)
+    for task_id, paths in paths_by_task.items():
+        for relative in paths:
+            in_module = relative == "internal/module" or relative.startswith("internal/module/")
+            if in_module and is_explicit_directory_path(relative):
+                failures.append(
+                    f"Task {task_id} Files must name a file within the business module: {relative!r}"
+                )
+                continue
+            task_write_paths.add(relative)
+            eligible_paths = placement_paths if in_module else design_paths
+            if relative not in eligible_paths:
+                message = f"Task {task_id} Files path has no matching write entry in design.md: {relative!r}"
+                if in_module:
+                    message += " (list the file as a write in the placement table)"
+                failures.append(message)
 
     for relative in sorted(placement_paths - task_write_paths):
         if not is_explicit_directory_path(relative):
@@ -1216,31 +1189,19 @@ def test_task_file_placement(
 
 
 def test_task_boundary_bindings(
-    tasks: Sequence[TaskBlock],
+    paths_by_task: Dict[str, List[str]],
     skeleton: Sequence[Entry],
     bound_by_task: Dict[str, List[Tuple[str, str]]],
     failures: List[str],
 ) -> None:
     if not skeleton:
         return
-    for task in tasks:
-        task_id = task.task_id
+    for task_id, paths in paths_by_task.items():
         roles: set[str] = set()
-        for files in TASK_FILES_RE.findall(task.body):
-            for action, details in TASK_FILE_ENTRY_RE.findall(strip_comments(files)):
-                action_key = action.casefold()
-                if action_key not in TASK_WRITE_ACTIONS:
-                    continue
-                details = details.strip()
-                if action_key == "test" and NO_TEST_FILE_RE.match(details):
-                    continue
-                paths = CODESPAN_RE.findall(details)
-                if not paths and PATH_RE.fullmatch(details):
-                    paths = [details]
-                for raw in paths:
-                    entry = resolve_path_entry(raw.strip(), skeleton)
-                    if entry is not None and entry.role in OWNERSHIP_REQUIRED_ROLES:
-                        roles.add(entry.role)
+        for path in paths:
+            entry = resolve_path_entry(path, skeleton)
+            if entry is not None and entry.role in OWNERSHIP_REQUIRED_ROLES:
+                roles.add(entry.role)
         if not roles:
             continue
         refs = set(bound_by_task.get(task_id, []))
@@ -1321,6 +1282,15 @@ def test_plan_format(
     if not tasks:
         failures.append('tasks.md must contain at least one "### Task <id>: <name>" section.')
         return
+    task_ids: set[str] = set()
+    duplicate_ids: set[str] = set()
+    for task in tasks:
+        if task.task_id in task_ids:
+            duplicate_ids.add(task.task_id)
+        task_ids.add(task.task_id)
+    if duplicate_ids:
+        failures.append("tasks.md contains duplicate Task IDs: " + ", ".join(sorted(duplicate_ids)))
+        return
     if plan_version == "v2" and any(
         re.search(r"^\s*- \[ \]", task.body, re.MULTILINE) for task in tasks
     ):
@@ -1347,12 +1317,16 @@ def test_plan_format(
             enforce_tree_candidate = True
 
     bound_by_task: Dict[str, List[Tuple[str, str]]] = {}
+    paths_by_task: Dict[str, List[str]] = {}
+    allow_legacy_unquoted_paths = all_tasks_checked and (plan_version == "v2" or not tree_candidate_policy)
     for task in tasks:
         task_id = task.task_id
         block = task.body
         bound: List[Tuple[str, str]] = []
-        if "**Files:**" not in block:
-            failures.append(f"Task {task_id} is missing **Files:**.")
+        try:
+            paths_by_task[task_id] = parse_files(task, allow_legacy_unquoted_paths=allow_legacy_unquoted_paths).paths
+        except TaskFilesError as exc:
+            failures.append(f"Task {task_id} Files 声明无效:\n{exc}")
         if "**Interfaces:**" not in block:
             failures.append(f"Task {task_id} is missing **Interfaces:**.")
         if not re.search(r"^\s*- \[[ x]\]", block, re.MULTILINE):
@@ -1461,11 +1435,11 @@ def test_plan_format(
 
         design_path = directory / "design.md"
         design = read_text(design_path) if design_path.is_file() else ""
-        test_task_file_placement(tasks, design, failures)
+        test_task_file_placement(paths_by_task, design, failures)
         if plan_version == "v3":
             if skeleton is None:
                 skeleton = test_skeleton(Path(__file__).resolve().parents[2], [])
-            test_task_boundary_bindings(tasks, skeleton, bound_by_task, failures)
+            test_task_boundary_bindings(paths_by_task, skeleton, bound_by_task, failures)
 
 
 def test_acceptance_report(directory: Path, failures: List[str]) -> None:
@@ -1787,11 +1761,17 @@ def run_self_test() -> int:
     plan_with_run = selftest_plan("v3", clauses, rows, True)
     run_line = "  Run: `go test ./internal/module/example -run TestExample`\n"
     plan_without_run = plan_with_run.replace(run_line, "", 1)
-    adjacent_task = plan_with_run[plan_with_run.index("### Task 1.1:"):plan_with_run.index("## 验证")]
-    adjacent_task = adjacent_task.replace("### Task 1.1:", "### Task 1.2:", 1)
+    duplicate_task = next(iter_task_blocks(plan_with_run)).text
+    adjacent_task = duplicate_task.replace("### Task 1.1:", "### Task 1.2:", 1)
 
     cases = [
         ("valid v3 checked", plan_with_run, [], True),
+        (
+            "duplicate task id rejected",
+            plan_with_run.replace("## 验证", duplicate_task + "## 验证", 1),
+            ["duplicate Task IDs: 1.1"],
+            False,
+        ),
         (
             "literal headings in a fenced example stay in the task",
             plan_with_run.replace(
@@ -1939,6 +1919,39 @@ def run_self_test() -> int:
                 failures.append(f"自检 {name} 应通过但失败: {actual}")
             if not should_pass and not all(any(token in message for message in actual) for token in expected):
                 failures.append(f"自检 {name} 未产生预期失败 {expected}: {actual}")
+
+    files_cases = [
+        ("governance", "- Read: `docs/guide.md`\n- Test: 无", ""),
+        ("docs", "- Generated: `docs/output.md`\n- Move: `docs/old.md` -> `docs/new.md`", ""),
+        ("governance", "- Modify: docs/guide.md", "缺少反引号路径"),
+        ("docs", "- Create: `C:/docs/guide.md`", "仓库相对路径"),
+        ("governance", "- Modify: `docs/../guide.md`", "规范化文件路径"),
+        ("docs", "- Create: `docs/`", "规范化文件路径"),
+        ("governance", "- Test: `docs/*.md`", "包含不支持的字符"),
+        ("docs", "- Rename: `docs/guide.md`", "必须用两个反引号路径"),
+        ("docs", "- Move: `docs/guide.md` -> `docs/guide.md`", "源和目标路径不能相同"),
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        for change_type, files, expected in files_cases:
+            text = selftest_plan("v3", ["无（治理任务）"], [], False, files=files).replace(
+                "按 IMPLEMENTATION 读取《项目规范》《代码规范》。", "在实际工作树根按 AGENTS.md 的治理阶段读规。"
+            )
+            (directory / "tasks.md").write_text(text, encoding="utf-8")
+            actual = []
+            test_plan_format(directory, actual, [], change_type=change_type)
+            if (expected and not any(expected in message for message in actual)) or (not expected and actual):
+                failures.append(f"自检 {change_type} Files {files!r} 未得到预期结果 {expected!r}: {actual}")
+
+        legacy = selftest_plan("v2", ["无（治理任务）"], [], True, files="- Modify: docs/guide.md")
+        legacy = legacy.replace(
+            "按 IMPLEMENTATION 读取《项目规范》《代码规范》。", "在实际工作树根按 AGENTS.md 的治理阶段读规。"
+        )
+        (directory / "tasks.md").write_text(legacy, encoding="utf-8")
+        actual = []
+        test_plan_format(directory, actual, [], change_type="docs")
+        if actual:
+            failures.append(f"自检已完成的 v2 文件裸路径应保留兼容读取: {actual}")
 
     policy_cases = [
         (
@@ -2392,7 +2405,7 @@ def run_self_test() -> int:
     ]
     for name, files_text, refs, expected, should_pass in boundary_cases:
         task_text = selftest_plan("v3", ["项目规范 §3.4.9"], [], False, files=files_text)
-        tasks = list(iter_task_blocks(task_text))
+        tasks = {task.task_id: parse_files(task).paths for task in iter_task_blocks(task_text)}
         actual = []
         test_task_boundary_bindings(tasks, skeleton, {"1.1": refs}, actual)
         if should_pass and actual:
