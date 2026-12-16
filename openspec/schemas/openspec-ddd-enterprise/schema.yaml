@@ -5,7 +5,7 @@ description: >
   覆盖「需求探索 -> 需求基线化（BR-xx / AC-xx / 契约） -> 领域驱动设计（可选附件） ->
   OpenSpec 变更提案 -> Superpowers 批量收敛编码 -> 单测与收敛验收」完整链路，
   按当前活动选择规范，保留会话资料，并使用批量修复、异常回退与单一验收证据落点。
-  DDD 仅作用于业务模块内部；提案阶段同时产出放置决议与归属裁决。
+  DDD 仅作用于业务模块内部；提案阶段先判定能力归属并完成独立设计复核，再产出放置决议与归属裁决。
   契约载体、目录骨架、演进规则与依赖边界由项目规范定义；本 Schema 只引用角色与规则，不复制具体路径。
 
 artifacts:
@@ -14,23 +14,23 @@ artifacts:
     description: 需求分析基线产物（包含业务规则场景卡 BR-xx、验收标准卡片 AC-xx、状态机及接口/配置/存储数据结构契约）
     template: requirements-baseline.md
     instruction: |
-      本制品是任何提案的强制前置。仅当开发人员在 `openspec-explore` 中明确进入 `REQ_ANALYSIS` 时，才按实际工作树的 `AGENTS.md` 加载该阶段规范并生成或修订本制品。普通探索、提案、快速生成、继续变更及制品依赖均不自动启用本阶段。阶段未进入或制品缺失时，停在入口，请求用户明确进入需求分析；禁止越界加载、代写，也禁止绕过本制品生成 `proposal.md`、`design.md`、`tasks.md`。
+      本制品记录提案引用的需求。Explore 或 Update 按用户本次请求分析、读取、创建、修订或删除本制品；开展需求分析时按实际工作树的 `AGENTS.md` 加载适用规范。Propose 可把已有明确的需求和讨论整理为轻量基线，在同次提案中生成或更新本制品。记录未决事项及其影响，仅暂缓依赖未决事项的工作。
       完整分析必须包含以下核心章节；轻量分析至少包含第 1、2/3（受影响的 BR/AC 或「无变更」）、4（三类契约影响或「无变更」）、5 节，并使用《轻量需求基线》单页模板。
       1. 需求背景、范围与非目标（R-xx）及风险冲突清单（K-xx）。
       2. 业务规则场景卡（BR-01..BR-nn）：明确触发条件、前置状态、裁决规则（允许/拒绝条件及逐条编号的拒绝原因）、状态流转与副作用。
-      3. 验收标准卡片（AC-01..AC-nn）：采用 Given-When-Then 结构，覆盖正常流、边界值、拒绝流与异常恢复，每条 AC 必须绑定对应的 BR-xx 编号；非功能 AC 无对应 BR 时写明「BR：无，依据：…」。
+      3. 验收标准卡片（AC-01..AC-nn）：采用 Given-When-Then 结构，覆盖正常流、边界值、拒绝流与异常恢复，每条 AC 必须绑定对应的 BR-xx 编号；非功能 AC 无对应 BR 时写明「BR：无，依据：…」。写清可用进程内单元测试断言的返回值、错误、状态变化及允许或禁止的副作用。启动或装配失败写被测入口返回的错误、后续启动是否发生、资源是否回滚或清理等可观察结果。AC 不得要求启动服务子进程或断言服务进程退出码。
       4. 数据结构与契约定义（只定义契约内容与逻辑结构，不写物理目录或代码包路径）：
          - 接口契约：按《项目规范》「契约约定」定义对外接口字段、错误码与校验规则；不写具体文件路径。
          - 业务配置结构：明确新增/变更的配置项分组与字段；不写具体代码包或配置文件的物理落位。
          - 存储数据结构：明确持久化实体及其表或键的结构（载体按项目「契约约定」），包括索引、约束与过期策略；不写迁移文件路径。
       5. 歧义与未决项声明：存在业务规则歧义或字段缺失时必须显式列出，严禁自行脑补。
-      记录运行模式：`run-mode` 取 `production`、`validation` 或 `autonomous`；`validation` 必须填写 `run-authorization`（授权范围与门禁覆盖），`autonomous` 不得用于交付；`ruleset-version` 从 `.agents/rules/VERSION` 读取，运行期间不得修改规则集，确需修改时停止并从受影响门禁重启。
-      启用 DDD 时，后续在 `02-ddd-architecture.md` 的 `ddd-scope` 块声明受影响业务模块；DDD 只设计业务模块内部，模块外只读不改。
+      记录运行模式：`run-mode` 取 `production`、`validation` 或 `autonomous`；`validation` 必须填写 `run-authorization`（授权范围与适用的验收确认），`autonomous` 不得用于交付；`ruleset-version` 从 `.agents/rules/VERSION` 读取，运行期间不得修改规则集，确需修改时从受影响的活动重新核对。
+      采用 DDD 时，在 `02-ddd-architecture.md` 的 `ddd-scope` 块声明受影响业务模块。DDD 分析仅设计业务模块内部，以模块外的契约和依赖为输入。需求基线记录契约影响，模块外的具体改动由 `design.md` 的放置决议表按《项目规范》单列为「非 DDD 设计」。
       本制品不定义具体项目目录；`design.md` 按项目规范的放置程序确定实际路径。
     requires: []
 
   # 02-ddd-architecture.md 是可选设计附件，不列入 artifacts，避免可选分析阻塞 status。
-  # 仅在同一变更的需求基线冻结、且 DDD_DESIGN 显式启用后生成；下游只消费已冻结的附件。
+  # Explore 或 Update 可按请求维护该附件；下游按 design.md 的采用决策引用该附件。
   # 未来若 OpenSpec 支持 optional artifact，可恢复为 optional: true 的独立制品。
 
   - id: proposal
@@ -38,9 +38,9 @@ artifacts:
     description: OpenSpec 变更提案摘要（提炼变更动机、业务范围、风险清单与影响边界）
     template: proposal.md
     instruction: |
-      先读实际工作树的 `AGENTS.md`，复用需求分析使用的同一个变更，不得执行 `openspec new change`。按本 Schema README 的提案前置命令检查，并核对开发人员冻结记录与未关闭阻塞项；缺失或未冻结则停止，不加载分析/实施规范或补做分析。已启动 DDD 时仅消费已冻结的 `02-ddd-architecture.md`；尚未冻结则暂停，未启动或明确撤回后才走非 DDD 路径。生成 `proposal.md`：
+      先读实际工作树的 `AGENTS.md`。复用目标变更，目标变更尚不存在时可按 OpenSpec 流程创建。结合当前 `01-requirements-baseline.md` 与已有明确讨论生成 `proposal.md`；如需整理需求记录，可在同次提案创建或更新轻量基线。列明未决事项及其影响，仅暂缓依赖这些事项的内容。提案采用 DDD 时才参考 `02-ddd-architecture.md`：
       - **Why / What Changes**：分别用 `## Why` 和 `## What Changes` 写背景目标、核心交付物、范围与非目标（`R-xx`），直接引用 `01-requirements-baseline.md`。
-      - **Impact & Risks**：记录 `01` 的风险冲突清单（`K-xx`）；已启用 DDD 时，补充已冻结的 `02` 中的「边界与契约影响声明」（如涉及跨模块公开契约变更、契约兼容变更、存储迁移）。
+      - **Impact & Risks**：记录 `01` 的风险冲突清单（`K-xx`）；采用 DDD 时，补充 `02` 中的「边界与契约影响声明」（如涉及跨模块公开契约变更、契约兼容变更、存储迁移）。
       - **Scope Guardrails**：用角色和依赖边界表述，不写具体项目路径；具体落位由 `design.md` 按项目规范的放置程序确定。不新增空目录、不跨模块直连表或通过全局变量耦合。
     requires:
       - requirements-baseline
@@ -50,48 +50,51 @@ artifacts:
     description: OpenSpec 技术设计文档（整合业务流、契约、放置决议与领域架构设计）
     template: design.md
     instruction: |
-      在提案阶段，根据 `01-requirements-baseline.md`、已冻结的 `02-ddd-architecture.md`（如启用）与仓库现状生成 `design.md`；须满足与 proposal 相同的冻结点。可按项目规范读取「契约约定」「顶层骨架」「目录演进规范」「放置程序」作为仓库事实，不加载分析/实施/测试/DDD 规范正文：
-      1. **Business Flows & State Machine**：完整嵌入 `01` 的核心业务时序与状态迁移规则。
+      在提案阶段，根据 `01-requirements-baseline.md`、本提案采用的 `02-ddd-architecture.md`（如有）与仓库现状生成 `design.md`。可按项目规范读取「契约约定」「顶层骨架」「目录演进规范」「放置程序」作为仓库事实；生成设计制品本身不触发分析、实施、测试或 DDD 规范加载：
+      1. **Business Flows & State Machine**：完整嵌入 `01` 的核心业务时序与状态迁移规则；在 `design.md` 中表达时序、流程与状态时一律用 Mermaid（跨参与方交接用 `sequenceDiagram`、主流程与异常分支用 `flowchart`、状态迁移用 `stateDiagram-v2`），不使用 ASCII 字符画；`01` 无对应规则时不强行补图，图表只表达 `01` 已确认的规则。
       2. **Contracts, Config & Storage**：
          - 接口：按项目规范「契约约定」定义对外接口与错误码；契约源与生成代码位置由放置程序给出。
          - 存储：持久化结构、表或键的结构与索引、迁移计划；迁移位置由放置程序给出。
          - 配置：分组配置结构；配置目录与代码映射由放置程序给出。
-      3. **Placement & Dependency Direction**：
-         - 按项目规范第 5 章放置程序执行：读仓库现状 -> 判定角色 -> 套用该角色演进规则 -> 查重复用 -> 填写放置决议表。
-         - 决议表必须使用 `<!-- workflow-placement -->` 块，逐行给出「产物 | 角色 | 路径 | 规则依据 | 变更」；路径必须唯一归属一个角色，不复制模板或示例路径；无新增或变更路径时保留五格占位行（产物「无路径变化」、角色与路径均为 `-`、规则依据写 `§5.2`、变更写「无」）。
-         - 未启用 DDD 且变更落在业务模块内时，仍按项目规范 §3.4 的文件职责拆分到文件级（`module.go`、`routes.go`、`handlers.go`、`service.go`；`domain/`、`infrastructure/`、`test/` 按需），不得只写模块目录。
-         - 纯治理变更（仅修改 `.agents/`、`openspec/`、`AGENTS.md`）保留占位行，其目标路径直接写入 `tasks.md`。
+      3. **Capability Ownership, Design Review & Placement**：
+         - **先判业务模块，再判 framework/共享角色**：`change-type: code` 的提案必须在放置决议表前填写唯一有界的 `<!-- capability-ownership -->` 表。逐行列出能力/需求、能力属性、权威状态与存储载体、不变量与规则、业务用例/生命周期、主要消费方、判定角色、判定路径、依据和复核。能力属性只能是 `业务能力`、`运行时机制` 或 `共享技术能力`。拥有权威业务状态、规则或用例的能力归业务模块，其判定角色必须是业务模块；不得以通用、所有模块都用、安全底座或使用 Protobuf/Redis 为理由归入 `framework/`、共享角色或独立基础库。框架只能经使用方接口、跨模块契约或请求上下文使用认证、会话等业务能力的结果，不读取或共享其内部持久化模型。非业务机制须使用封闭标记而非自由文本：`权威状态与存储载体` 只能填 `机制运行态` 或 `无`，`不变量与规则` 只能填 `机制规则` 或 `无`，`业务用例/生命周期` 只能填 `机制生命周期` 或 `无`；不得在这些字段追加冒号或任何业务状态、会话/账本、业务规则或业务用例描述，具体机制说明写在设计正文与复核依据中。
+         - `framework/` 相关角色、共享角色或 `pkg/` 的放置路径必须被能力归属判定的判定路径覆盖；归属裁决中对应行必须在「裁决依据」以「能力归属判定：<对应能力行的需求编号，如 R-03>；具体依据」正向引用该判定，引用编号必须精确匹配该能力行、分号后不得为空/占位/否定/待定/未通过；每行 `能力/需求` 必须带基线 `R`/`BR`/`AC` 编号。`framework/packet` 只允许跨进程或跨角色的对外协议、错误码/信封/元数据，不得放仅供单一能力域内部使用的持久化记录、Redis 账本值、状态机快照、仓储行结构或内部 DTO，也不得以“属于框架”“使用 Protobuf”或“其他框架包引用”为进入理由。
+         - **独立设计复核门禁**：能力归属判定、放置决议与归属裁决完成后，必须由未参与设计的复核者填写唯一有界的 `<!-- design-review -->` 块，记录设计作者、独立复核者、复核结论和复核依据；作者与复核者标识不同，结论必须为通过。未记录、待复核、未通过或缺少覆盖的，不得生成或批准 `tasks.md`、不得进入实现。设计与规范冲突时，必须退回设计重新判定和复核，不得以设计已批准或任务已生成放行。
+         - 按项目规范第 5 章放置程序执行：读仓库现状 -> 判定能力归属 -> 判定角色 -> 套用该角色演进规则 -> 查重复用 -> 填写放置决议表。决议表必须使用 `<!-- workflow-placement -->` 块，逐行给出「产物 | 角色 | 路径 | 规则依据 | 变更」；路径必须唯一归属一个角色，不复制模板或示例路径；无新增或变更路径时保留五格占位行（产物「无路径变化」、角色与路径均为 `-`、规则依据写 `§5.2`、变更写「无」）。
+         - 业务模块内部改动按项目规范 §3.4 的职责拆分，在放置表逐个列出写入文件（`module.go`、`routes.go`、`handlers.go`、`service.go` 等，`domain/`、`infrastructure/`、`test/` 按需）。新增模块可同时列出目录。
+         - 纯治理/文档变更（仅修改 `.agents/`、`openspec/`、`AGENTS.md`）保留占位行，其目标路径直接写入 `tasks.md`，不要求填写代码专属的能力归属与设计复核块。
          - 明确新增/修改文件的单向依赖，符合项目规范的依赖矩阵与传递禁线。
-      4. **Domain & Transaction Architecture**（仅业务模块内部，若启用 DDD）：完整嵌入 `02` 的领域模型落位、端口接口、双向映射器与事务/并发锁控制策略；只写 `internal/module/<业务模块>/` 内部设计。模块外改动写入第 3 节放置决议表并标记「非 DDD 设计」，不写入本节。未启用 DDD 时跳过本节并标记 `ddd-status: disabled`，按 §1.4 默认数据驱动，不新增领域层或仓储接口；附件待冻结时暂停，不按未启用处理。
-      5. **Module Attribution**：在放置决议表之后增加且只增加一个有界 `<!-- module-attribution -->` 块，逐条纳入范围内的 `R-xx` 与全部 `BR-xx`/`AC-xx` 给出业务模块/角色、归属路径、裁决依据、变更类型和复核状态；用 `<!-- affected-modules: ... -->` 声明本次涉及的全部业务模块，只读依赖写「无代码变更」。纯治理/文档变更保留占位行。纯底座代码变更（放置表至少有一条真实路径，且只包含业务模块之外的路径，不包含 `protobuf/`、`internal/contract/` 契约路径）可写 `affected-modules: 无`，并在归属裁决块写「平台底座、无业务模块」；涉及 `migrations/`、`internal/shared/` 等共享路径时仍须列出只读依赖模块。归属裁决状态先写 `draft`，用户指示开始实施后改为 `confirmed` 并记录 `attribution-confirmation`（该指示的原话/时间）；未冻结不得进入 apply。
+      4. **Domain & Transaction Architecture**（仅业务模块内部，若采用 DDD）：采用时标记 `ddd-status: enabled`，嵌入 `02` 的领域模型落位、端口接口、双向映射器与事务/并发锁控制策略；只写 `internal/module/<业务模块>/` 内部设计。模块外改动写入第 3 节放置决议表并标记「非 DDD 设计」，不写入本节。未采用时标记 `ddd-status: disabled`，跳过本节，按 §1.4 默认数据驱动，不新增领域层或仓储接口。
+      5. **Module Attribution**：在放置决议表之后增加且只增加一个有界 `<!-- module-attribution -->` 块，逐条纳入范围内的 `R-xx` 与全部 `BR-xx`/`AC-xx` 给出业务模块/角色、归属路径、裁决依据、变更类型和复核状态；用 `<!-- affected-modules: ... -->` 声明本次涉及的全部业务模块，只读依赖写「无代码变更」。功能模块、功能特性、页面、接口或用例是需求分析视角，不是归属裁决单位；跨业务模块的功能按规则、状态和路径分别归属。业务模块行的角色列填业务模块目录名，非业务模块行只填《项目规范》§2 的实际骨架角色名。纯治理/文档变更保留占位行。纯底座代码变更（放置表至少有一条真实路径，且只包含业务模块之外的路径，不包含 `protobuf/`、`internal/contract/` 契约路径）可写 `affected-modules: 无`，并在裁决依据列写「平台底座、无业务模块」，角色列填实际非业务模块角色；涉及 `migrations/`、`internal/shared/` 等共享路径时仍须列出只读依赖模块。归为 `framework/` 或共享角色的行必须在裁决依据中以「能力归属判定：<对应能力行的需求编号，如 R-03>；具体依据」正向引用对应的能力归属判定（不得待定、否定或留空）；能力归属判定为业务能力或含权威业务状态、规则或用例时，不得用 `affected-modules: 无` 或平台底座角色绕过业务模块归属。设计缺少通过的能力归属判定或独立设计复核记录时，不得生成或执行代码任务；规范冲突必须退回设计。
     requires:
       - proposal
 
   - id: tasks
     generates: tasks.md
-    description: OpenSpec 分阶段可执行任务清单（内置拓扑排序与 Superpowers 批量收敛修复门禁）
+    description: OpenSpec 按依赖排序的可执行任务清单
     template: tasks.md
     instruction: |
-      在提案阶段，基于 `design.md` 与 `01-requirements-baseline.md`（`BR-xx` / `AC-xx`）生成 `tasks.md`，须满足与 proposal 相同的冻结点，不加载规范正文：
-      - **计划格式（`plan-format: v2`）**：`tasks.md` 即 `executing-plans` 的执行计划，顶部写 `<!-- plan-format: v2 -->` 与 `<!-- change-type: code|governance|docs -->`；不写 writing-plans 的完整头（Goal、Architecture、Tech Stack、Global Constraints 已在 proposal/design）。保留简短导航与 `## Review Focus`（3–5 条测试覆盖不到的风险）；每个任务使用 `### Task <id>: <名称>`，包含 `Files`、`Interfaces`、关联 `BR-xx`/`AC-xx`，步骤为写前读规 → 失败测试 → 确认失败 → 实现 → 确认通过 → 写后检查 → 提交。写前读规与写后检查逐任务由执行者本人完成，同一会话前序任务已读、主执行者已读、任务摘要或他人已读不能替代。
-      - **Step 0 按变更类型读取**：代码任务读 `IMPLEMENTATION` 白名单（《项目规范》《代码规范》，写测试时加《测试规范》适用条款）；纯治理/文档任务读 `AGENTS.md` 的「其他」阶段，只读被维护的治理文件及关联条款，不加载代码/测试/DDD 正文。两类任务都记录实际工作树与加载路径，读不到即停止。
-      - **每任务可执行**：每个任务必须给出一条 `Run:` 可执行命令和对应 `Expected:`（失败/通过），并包含一次 `git commit`；纯脚手架或纯文档任务用 `go build`、`go vet`、`python openspec/check-workflow.py` 或链接检查等可执行检查替代测试。目标路径从 `design.md` 放置决议表与归属裁决表复制；纯治理变更可直接列出治理文件路径。
-      - **台账边界**：`.superpowers/sdd` 只作执行草稿，不作为证据或任务清单；行为/规范证据只写任务块或 `acceptance.md`。
-      - **已冻结的领域架构基线（拓扑排序模式 A）**（仅当 `02-ddd-architecture.md` 已冻结时）：
+      在提案阶段，基于 `design.md` 与 `01-requirements-baseline.md`（`BR-xx` / `AC-xx`）生成 `tasks.md`。未决事项只影响依赖它的任务。生成执行计划不进入实施阶段，也不执行实施检查；规范条款绑定只读取与任务目标相关的条款用于确定叶子条款编号：
+       - **计划格式（`plan-format: v3`）**：`tasks.md` 即本仓库 SDD 的执行计划，顶部写 `<!-- plan-format: v3 -->`、`<!-- change-type: code|governance|docs -->`、`<!-- sdd-candidate-format: tree -->` 与执行门禁；不写 writing-plans 的完整头（Goal、Architecture、Tech Stack、Global Constraints 已在 proposal/design）。保留简短导航与 `## Review Focus`（3–5 条测试覆盖不到的风险）；每个任务使用 `### Task <id>: <名称>`，包含 `Files`、叶子条款级 `规范条款`、`Interfaces`、关联 `BR-xx`/`AC-xx`，以及写前读规、实现、定向验证、写后检查/规范复核、逐条规范证据和提交。SDD 的 task-brief 只携带 Task 块，Step 0、Step 3、Step 4 必须自带门禁要求，不能只写在文件顶部。写前读规与写后检查逐任务由执行者本人完成，同一会话前序任务已读、主执行者已读、任务摘要或他人已读不能替代。
+      - **静态绑定与 Step 0 写前读规**：提案阶段按任务目标静态绑定叶子条款编号，只写规则名与编号，不写摘要、不复制正文；可运行 `python openspec/scripts/check-workflow.py --list-clauses` 查询可用条款，不得引用包含编号子条款的分组标题；绑定可读取 `.agents/rules/` 中与任务目标相关的条款，不视为进入实施阶段。代码任务按实际工作树 `AGENTS.md` 的 `IMPLEMENTATION` 白名单读取《项目规范》《代码规范》及命中的补充条款，并读取任务声明的条款原文；实际动作命中声明外条款或补充规范时补入清单并纳入复核。纯治理/文档任务读 `AGENTS.md` 的「其他」阶段，只读被维护的治理文件及关联条款，不加载代码/测试/DDD 正文。主执行者、子 Agent（含审查者）、续跑与返修均由本次执行者本人读规；写入前说明实际工作树、读取路径、影响本任务写法的关键条款及落实方式，不以「已读」代替。读不到规范则停止；遇到适用范围不明、设计或派发与规范冲突、需要例外时，说明条款与影响，只暂停受影响部分并请用户裁决，不自行放宽。
+       - **每任务可执行与硬门禁**：每个任务必须给出一条 `Run:` 可执行命令和对应 `Expected:`，并包含一次 `git commit`。纯脚手架或仅需静态核对的治理/文档任务可用适用的构建、结构或链接检查验证；格式、落位、结构、依赖与 lint 检查须选适用命令并断言其输出或结果，不能只看命令退出码，未配置或未运行的工具不得写成通过。强制运行 `bash openspec/scripts/run-gates.sh`，该入口依次执行 `openspec/scripts/lint-rules.sh`、`go run ./openspec/scripts/rulecheck`、`go vet ./...`、`openspec/scripts/check-workflow.py --self-test` 与 `openspec/scripts/test_sdd_candidate.py`；`openspec/scripts/rulecheck` 覆盖跨平台 gofmt 与导出 API 文档注释等可机械判定条款，CI 与提交前门禁必须实际执行。目标路径从 `design.md` 放置决议表与归属裁决表复制。业务模块的写入文件逐个从放置决议表复制。放置决议表中每个计划写入的文件都应分配到至少一个任务的 `Files` 写入条目。纯治理变更可直接列出治理文件路径。生成代码任务前必须确认 `design.md` 已有通过的能力归属判定与独立设计复核；任务写入路径属于 `framework/` 相关角色、共享角色或 `pkg/` 时，规范条款必须绑定《项目规范》中“业务模块优先”和角色边界叶子条款（涉及 `framework/packet` 时还须绑定通用契约准入条款），不得只绑定命名、生成脚本或错误码条款。实现或复核发现设计与规范冲突时必须退回设计，不得以设计已批准、任务已生成或候选与设计一致为由放行。
+       - **Step 3 写后检查、独立复核与 Step 4 提交**：实现者自查实际改动（含未跟踪文件）并运行适用的确定性检查与硬门禁；实现者完成实现与定向验证后停在未提交候选，不得先提交。使用 SDD 时必须加载本地适配 `openspec-sdd-enterprise` 及其派发模板；主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir <changeDir> --task <TaskID>` 生成只含任务 `Files` 的 `tree:<sha>`、审查包和候选文件快照，派发 fresh、非实现者的审查者审查该不可变实际候选，不得使用上游 `review-package BASE HEAD` 的提交区间代替。审查者本人读取适用规范原文，逐条对照任务「规范条款」审查候选，在规范证据表中按每个绑定叶子条款各列一行，填写结论、文件位置或证据；实现者与复核者分别署名且标识不得相同。不符时给出条款、文件位置与偏差，返修后生成新候选并重查受影响的改动；按 SDD 修复循环最多 5 轮，仍不通过则停止并报告，不提交、不勾选，不得以 ruling / parked finding 放行。无独立审查者时规范证据记「未验证」并停止；机械检查或测试通过不能代替独立复核。通用 SDD 的“先提交后审查”顺序不适用；行为与规范结论分开记录，只有复核通过的同一候选才由主执行者执行 Step 4 提交，提交后运行 `python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest <候选目录>/manifest.json --commit HEAD`，非零不得判通过。
+      - **采用 DDD 的计划（拓扑排序模式 A）**（`design.md` 写 `ddd-status: enabled`）：
         - `Phase 1: Contracts, Config & Migration`（按 `design.md` 放置决议表完成契约源、生成代码、配置与迁移落位）。
         - `Phase 2: Domain Layer`（按放置决议表在领域层实现纯内存模型，覆盖全部 `BR-xx` + 纯内存单测）。
         - `Phase 3: Application Layer`（实现用例编排、端口接口、事务边界与并发控制；项目无独立 application 包时，以模块根包的用例文件为应用层入口）。
         - `Phase 4: Infrastructure, Handlers & Bootstrap`（实现仓储映射器、协议适配、组合根装配及其定向测试；路径按放置决议表）。
-      - **未采用 DDD 设计（敏捷直接实现模式 B）**（`02-ddd-architecture.md` 不存在时使用）：
+      - **未采用 DDD 的计划（敏捷直接实现模式 B）**（`design.md` 写 `ddd-status: disabled`）：
         - `Phase 1: Contracts, Config & Migration`（按放置决议表完成契约、配置与迁移落位）。
         - `Phase 2: Core Logic & Storage Access`（实现核心业务规则 `BR-xx` 与存储访问层）。
         - `Phase 3: Interface Adapters & Bootstrap`（入站接口适配、错误码映射、装配及其定向测试）。
-      - 未启用或明确撤回 DDD 时按模式 B 执行；附件待冻结时暂停。两种模式都在对应行为变更或修复任务内先验证目标测试失败，再实现并定向复跑；不把必要测试拖到最后一阶段。
+      - 两种模式都在对应任务内执行适用的定向验证。使用 Superpowers 时，测试步骤按所选工具的实施流程执行。
+      - 行为任务使用进程内单元测试，保留被测实现，按需用替身控制依赖结果并记录交互。断言适用的返回值、错误、状态变化和副作用，不以服务进程退出码作为预期结果。
       - **任务颗粒度与规范绑定**：
-        - 每个任务项必须标注关联的 `BR-xx` / `AC-xx` 编号及目标文件路径；纯基础设施任务可写「BR：无，依据：…」。目标路径从 `design.md` 的放置决议表复制，不自行猜测或复制 Schema 示例路径；纯治理变更（仅修改 `.agents/`、`openspec/`、`AGENTS.md`）的目标路径直接写入 `tasks.md`，不从放置表复制。
-        - 每个实施任务开始前按实际工作树 `AGENTS.md` 完成写前读规，确认 `IMPLEMENTATION`、实际工作树与适用条款；只写任务的设计约束与必测断言，不复制规范清单或加载正文。
-        - 行为/规范证据只写入本任务块或本变更的 `acceptance.md`；`.superpowers/sdd` 等执行草稿不得作为证据、任务清单或验收依据。
-        - 交给 Superpowers 或子 Agent 时传递完整任务块、目标阶段、实际工作树、已确认契约、定向命令及预期结果；不携带上一阶段规范正文，也不把验收作为实施任务的读规要求。
+        - 每个任务项必须标注关联的 `BR-xx` / `AC-xx` 编号及目标文件路径。纯基础设施任务可写「BR：无，依据：…」。不得自行猜测目标路径或复制 Schema 示例路径。
+        - 生成计划时写任务的设计约束与必测断言，静态绑定叶子条款编号但不复制规范正文；为每个绑定的叶子条款在规范证据表中预置一行；保留任务模板的读规、独立复核和提交条件，执行时读取原文并按实际动作补入命中条款。
+        - 进度和实施阶段的行为/规范证据写入同一变更的任务块，规范证据逐条覆盖绑定条款；SDD 原生 ledger、任务简报、实现者报告与审查包可保存在 `.superpowers/sdd/` 作为执行草稿，不作为 OpenSpec 证据或验收依据。
+         - 交给 Superpowers 或子 Agent 时先加载本地适配 `openspec-sdd-enterprise`，使用其中的本地实现者/审查者提示，传递完整任务块、目标阶段、实际工作树、已确认契约、定向命令及预期结果；任务块包含规范条款与 Step 0 / Step 3 / Step 4 门禁，并明确实现者不得提前提交、不得派生审查者。不复制规范正文，不在派发中另设例外，也不把验收作为实施任务的读规要求。
         - 发现多个问题时在 Superpowers 阶段集中收集并批量修复，严禁改一个问题就触发一次验收。
       - **单一验收证据落点**：
         - `change-type: code` 的变更在验收时必须有同目录 `acceptance.md`，`tasks.md` 末尾 `## 验证` 章节只写一行：`验证：见 acceptance.md`。
@@ -104,8 +107,8 @@ apply:
     - tasks
   tracks: tasks.md
   instruction: |
-    执行 `tasks.md` 进入 `IMPLEMENTATION`；主执行者和每个子 Agent 在实际工作树根读 `AGENTS.md`，只加载该阶段白名单内的正文。需求和架构基线是实施输入，不是分析阶段的加载信号。
-    apply 前运行 `python openspec/check-workflow.py --change-dir <changeRoot> --before-apply`，确认 DDD 附件和归属裁决已冻结；未冻结则停止，不开始编码。
-    1. **实施与交接**：写入、先写失败测试或运行生成命令前，确认阶段、加载路径、文件落位、依赖边界和必测断言。传递实际工作目录、目标阶段、完整任务、已确认契约与定向验证要求；旧计划中的跨阶段读规清单不能覆盖本次路由。
-    2. **批量收敛与定向自检**：收齐本轮问题，按依赖顺序集中修复。按任务运行目标失败测试及复跑。后续用 unit-testing 补测、修测和定向复跑仍在 IMPLEMENTATION，不触发正式验收。
-    3. **显式交接至验收**：批次收敛后明确进入 `VERIFICATION`，按 `AGENTS.md` 路由到验收规范。对同一候选核对规划制品、已确认契约、归属裁决冻结状态与前置证据，按 `change-type` 选择唯一验收证据落点。验收证据不参与规划完成度；验收失败批量退回实施，修复收敛后重新验收。
+    用户调用 OpenSpec apply 或 Superpowers `subagent-driven-development` 时，直接执行选定的 `tasks.md`。需求和设计制品作为计划的依据，不作为规范的豁免。
+    1. **Step 0 写前读规与派发**：主执行者和每个子 Agent（含审查者、续跑与返修）在实际工作树根本人读 `AGENTS.md`，按变更类型读取适用规范、任务声明条款的原文及命中的补充条款，旧计划不扩大阶段白名单。写入或运行会写文件的生成命令前，说明本次任务的实际工作树、读取路径、关键条款及落实方式，核对文件落位、依赖边界与适用的验证要求。派发传递实际工作目录、目标阶段、完整任务块（含规范条款与 Step 0 / Step 3 / Step 4 门禁）、已确认契约及定向命令与预期结果，并明确实现者不得提前提交；不复制规范正文或另设例外。读不到规范则停止；发现条款适用范围不明、设计或派发与规范冲突、需要例外时，只暂停受影响部分，说明条款与影响并请用户裁决，不自行放宽。规范高于已批准的设计、任务和代码：发现认证、会话等拥有独立业务状态、规则或用例的能力被归入 `framework/` 或共享角色，或 `framework/` 读取、定义业务内部持久化模型时，必须退回设计阶段重新判定和独立复核，不得以设计已批准、任务已生成或候选与设计一致为由放行。
+    2. **批量收敛与定向自检**：收齐本轮问题，按依赖顺序集中修复，运行适用的定向测试或检查。使用 Superpowers 时，测试步骤按所选工具的实施流程执行。后续用 unit-testing 补测、修测和定向复跑仍在 IMPLEMENTATION，不触发正式验收。
+    3. **Step 3 写后检查、独立复核与 Step 4 提交**：实现者自查实际改动并运行适用的确定性检查与 `bash openspec/scripts/run-gates.sh` 硬门禁，失败即修复重跑；完成实现与定向验证后停在未提交候选，不得先提交。使用 SDD 时必须加载本地适配 `openspec-sdd-enterprise`；主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir <changeDir> --task <TaskID>` 生成 `tree:<sha>`、审查包与候选文件快照，派发 fresh、非实现者的审查者审查该不可变候选（含未跟踪文件），不得用上游提交区间代替。审查者本人读取适用规范原文，逐条对照任务「规范条款」核对候选，在规范证据表中按每个绑定叶子条款列出结论、文件位置与证据；实现者与复核者分别署名且不得相同。不符时指出条款、偏差；返修后生成新候选并复审受影响的改动；最多 5 轮，仍不通过则停止并报告，不提交、不勾选，不得以 ruling / parked finding 放行。行为证据与署名的规范结论仍写入本任务块；SDD 的 ledger、报告和审查包仅作执行草稿；无独立审查者时记「未验证」并停止，测试通过不能替代规范复核。通用 SDD 的“先提交后审查”顺序不适用；只有复核通过的同一候选才由主执行者执行 Step 4 提交，并在提交后运行 `python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest <候选目录>/manifest.json --commit HEAD`，非零不得判通过。
+    4. **显式交接至验收**：批次收敛后明确进入 `VERIFICATION`，按 `AGENTS.md` 路由到验收规范。对同一候选核对规划制品、已确认契约、归属裁决与前置证据，按 `change-type` 选择唯一验收证据落点。行为证据记录单元测试断言及其实际结果。测试命令退出码可供核对执行记录，不能代替断言。验收证据不参与规划完成度；验收失败批量退回实施，修复收敛后重新验收。

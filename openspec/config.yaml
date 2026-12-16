@@ -5,25 +5,29 @@ schema: openspec-ddd-enterprise
 context: |
   技术栈与架构体系：Go + Protobuf + MySQL + Redis。
   实际工作树的 AGENTS.md 是规范正文加载的唯一入口。先确认当前阶段，只加载该阶段白名单内的正文；制品依赖和已启用的历史阶段不授权额外加载。
-  按 AGENTS.md 执行提案前置：在 Explore 中由开发人员显式启动需求分析并冻结同一变更的基线后，才可复用该变更生成 proposal/design/tasks，不能补写缺失的基线。DDD 可选且须在基线冻结后显式启动；未启用不生成附件，已启用只消费已冻结附件，不跳过草稿或未决结论。propose 必须继续同一变更，不得新建变更；proposal/design/tasks 生成后停下，等待用户指示是否实施，不得直接实施。
+  Explore 或 Update 按用户本次请求分析、读取、创建、修订或删除需求基线和可选 DDD 附件。Propose 复用已有变更，目标变更尚不存在时可按 OpenSpec 流程创建；可将已有明确需求整理为轻量 01-requirements-baseline.md，再生成 proposal/design/tasks。未决事项写明影响范围，仅暂缓依赖该事项的工作。设计采用 DDD 时才引用 02-ddd-architecture.md，并用 ddd-status 记录采用决策。
+  Propose 交付规划制品。用户直接调用 Superpowers 的 subagent-driven-development 即可执行选定的计划；使用 SDD 时必须加载仓库本地适配 openspec-sdd-enterprise，按未提交候选 tree:<sha> 独立复核、通过后再提交并运行 sdd_candidate.py verify，不得使用上游先提交后审查、提交区间 review-package 或 ruling/parked 放行。
   项目骨架、目录演进、依赖边界与放置程序见《项目规范》；契约命名、字段与错误码见其「契约约定」。OpenSpec Schema 与模板只引用角色和规则，不复制具体路径；生成 design.md 时必须按放置程序填写放置决议表。
-  DDD 只设计业务模块内部（`internal/module/<业务模块>/`）；`protobuf/`、`internal/contract/`、`internal/shared/`、`framework/`、`pkg/`、`cmd/`、`internal/bootstrap/` 只读不改。design.md 必须同时包含放置决议表和归属裁决块；tasks.md 必须记录 change-type，代码变更必须有 acceptance.md。
-  Superpowers、跨会话及子 Agent 交接传递实际仓库根目录、目标阶段、任务、已确认的产物与证据，不注入其他阶段的规范正文或摘录。阶段切换保留讨论与草稿，只改变生效规则。
+  DDD 分析及 02-ddd-architecture.md 只设计业务模块内部（`internal/module/<业务模块>/`），以模块外的契约和依赖为输入。变更需要修改模块外文件时，按《项目规范》在 design.md 的放置决议表单列并标记「非 DDD 设计」，实施按 tasks.md 和适用规范执行。
+  design.md 必须同时包含放置决议表和归属裁决块。tasks.md 必须记录 change-type。代码变更以及修改可执行行为、需要运行用例的治理/文档变更，正式验收使用 acceptance.md。
+  Superpowers、跨会话及子 Agent 交接传递实际仓库根目录、目标阶段、任务、所用制品与证据，不注入其他阶段的规范正文或摘录。阶段切换保留讨论与草稿，只改变生效规则。
 
 # 针对特定产物的附加约束规则
 rules:
   requirements-baseline:
-    - 本制品是提案强制前置；完整分析必须输出完整编号的业务规则场景卡（BR-01..BR-nn）与验收标准卡片（AC-01..AC-nn）；轻量分析至少列出受影响 BR/AC 或「无变更」、三类契约影响或「无变更」、歧义与未决项。
+    - 本制品是提案所引用的需求记录；完整分析必须输出完整编号的业务规则场景卡（BR-01..BR-nn）与验收标准卡片（AC-01..AC-nn）；轻量分析至少列出受影响 BR/AC 或「无变更」、三类契约影响或「无变更」、歧义与未决项。
+    - 验收标准写可以在进程内用单元测试验证的行为，按场景明确函数或方法的返回值、错误、状态变化和副作用。不得要求启动服务子进程或断言服务进程退出码。
     - 契约按项目实际载体定义（Protobuf 接口 Req/Rsp、错误码 enum、独立存储 Protobuf message、MySQL/Redis 目标），但不得写物理目录、迁移文件路径或具体代码包落位。
 
   design:
     - 启用 DDD 时，第 4 节只写业务模块内部；模块外改动写入放置决议表并标记「非 DDD 设计」，不得写入 02 的领域模型/端口/事务决策。
-    - '必须包含 `<!-- affected-modules: ... -->` 和唯一 `<!-- module-attribution -->` 块；纳入范围内的 R-xx 与全部 BR-xx/AC-xx 至少出现一次，多业务模块逐模块裁决，只读依赖写「无代码变更」；`tasks.md` 只从放置决议和归属裁决复制路径。'
+    - '必须包含 `<!-- affected-modules: ... -->` 和唯一 `<!-- module-attribution -->` 块；在归属裁决表的「需求/规则」列列出纳入范围内的 R-xx 与全部 BR-xx/AC-xx，同一行可填写多个编号；多业务模块逐模块裁决，只读依赖写「无代码变更」；功能模块、页面、接口或用例不是归属单位，非业务模块行填实际骨架角色，纯底座把「平台底座、无业务模块」写在裁决依据列；`tasks.md` 只从放置决议和归属裁决复制路径。'
 
   tasks:
-    - '顶部记录 `change-type: code | governance | docs`。代码变更在验收时必须有 acceptance.md，`## 验证` 只写「验证：见 acceptance.md」；治理/文档变更在 `## 验证` 记录结论，不建报告。'
-    - 代码任务的 Step 0 读 IMPLEMENTATION 白名单（项目规范、代码规范，测试加测试规范）；治理/文档任务读 AGENTS.md 的「其他」阶段，不加载代码/测试/DDD 正文。
-    - 每个任务项必须标注关联的 BR-xx / AC-xx 编号与目标文件路径；纯基础设施任务可写「BR：无，依据：…」。目标路径从 design.md 的实际路径复制，不自行猜测或复制 Schema 示例路径。
-    - 每个实施任务块须写明目标阶段、实际仓库根目录的确定方式和 AGENTS.md 入口，便于独立派发；不复制规范清单，也不在实施任务内启动正式验收。
+    - '顶部记录 `change-type: code | governance | docs`。代码变更在验收时必须有 acceptance.md，`## 验证` 只写「验证：见 acceptance.md」；仅需静态核对的治理/文档变更在 `## 验证` 记录结论，不建报告；修改工作流等可执行行为、需要运行用例的治理/文档变更也使用 acceptance.md，`## 验证` 只写「验证：见 acceptance.md」。'
+    - 代码任务的 Step 0 按实际工作树 AGENTS.md 的 IMPLEMENTATION 白名单读取项目规范、代码规范及命中的补充条款。治理/文档任务读 AGENTS.md 的「其他」阶段，不加载代码/测试/DDD 正文。
+    - 每个任务项必须标注关联的 BR-xx / AC-xx 编号与目标文件路径。纯基础设施任务可写「BR：无，依据：…」。目标路径从 design.md 的实际路径复制，业务模块的写入文件逐个从放置决议表复制。不得自行猜测目标路径或复制 Schema 示例路径。
+    - 行为验证使用进程内单元测试，必要时替换外部依赖并保留被测实现。执行记录填写测试命令的退出码，行为结论以用例断言为依据。
+    - 新变更的 tasks 使用 plan-format v3 与 `<!-- sdd-candidate-format: tree -->`；每个实施任务块须写明目标阶段、实际仓库根目录的确定方式和 AGENTS.md 入口，便于独立派发；静态绑定叶子条款编号（可用 python openspec/scripts/check-workflow.py --list-clauses 查询），不写摘要、不复制规范正文；规范证据逐条覆盖每个绑定条款，实现者与复核者分别署名且不得相同，新计划已勾选任务的复核候选必须为 `tree:<完整sha>`；实现者完成实现、定向验证与硬门禁后停在未提交候选，使用 `sdd_candidate.py snapshot` 生成候选并由 fresh 非实现者复核，通过前不提交、不勾选，无独立复核记未验证并停止；通过后仅提交已复核候选与本变更记录，再用 `sdd_candidate.py verify` 核对，不在实施任务内启动正式验收。
     - 行为/规范证据只写入任务块或本变更的 acceptance.md，不得引用 .superpowers、ledger 等变更外台账。
     - 含代码或需要运行用例时，文末 `## 验证` 只写一行「验证：见 acceptance.md」；不含代码且仅需静态核对时，直接在该节记结果，不建报告。

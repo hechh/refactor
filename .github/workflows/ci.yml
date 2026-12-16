@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          # 以 go.mod 的 go 指令为准，避免工作流里硬编码版本漂移。
+          go-version-file: go.mod
+          cache: true
+
+      # 规则硬门禁：错误码/接口命名/pkg 依赖检查、跨平台 gofmt、导出 API 文档注释、
+      # go vet 与工作流校验器自检；生成链不存在或未安装 protoc 时 R5 按说明跳过。
+      - name: 规则硬门禁
+        run: bash openspec/scripts/run-gates.sh
+
+      - name: 单元测试（含竞态检测）
+        run: go test -race ./...
+
+      - name: 构建
+        run: go build ./...
