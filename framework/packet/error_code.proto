@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package packet;
+
+option go_package = "platform-admin/framework/packet;packet";
+
+// ErrorCode 只登记跨进程通用结果，不包含业务域错误。
+enum ErrorCode {
+  OK = 0;       // 请求成功；不用于失败信封。
+  UNKNOWN = -1; // 无法归类的失败，不能对外披露原始原因。
+  INTERNAL = 1; // 已归类的框架内部故障，例如恢复未提交响应的 panic。
+}

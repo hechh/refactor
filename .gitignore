@@ -1,0 +1,6 @@
+/output/
+/configs/*/config.yaml
+/.env
+/.env.local
+/.superpowers/sdd/
+/.gen-proto.*/

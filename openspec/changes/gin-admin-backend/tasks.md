@@ -36,6 +36,8 @@
 - 项目规范 §3.7.16
 - 项目规范 §3.9
 - 代码规范 §3.1.5
+- 代码规范 §3.1.3
+- 代码规范 §3.3
 - 代码规范 §8.1.5
 - 测试规范 §5.1
 - 测试规范 §5.3
@@ -48,26 +50,26 @@
 
 **依赖与前置条件：** 无前置业务确认。使用真实 Git Bash，不能用 Windows 的 WSL 存根；先核对 Go、protoc 和 protoc-gen-go，执行草稿须在已忽略位置。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 1.1 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 只登记框架通用码和信封（含关联标识、公开消息、UNKNOWN/INTERNAL）；不在本任务登记业务错误。维护现有模块的真实依赖与校验和，不更改工具链基线。 只在本任务为现有导入与新生成协议整理依赖；Viper 与 Gin 由首次实际引入的任务维护。
   - 落工具与文件清单：生成到临时目录，以 module 模式按目标选择；只发布通过校验的列表，任何子步骤失败保留旧产物；`--check` 只比较、不写仓库。对合格 Rsp 追加 setter 到单一生成文件，非响应及不符字段类型的结构不加方法；生成工具测试要覆盖失败不发布。 `--check` 逐目标用新的空临时目录按文件清单比较；不把 §3.2.8 的清理解释为提前删除仓库产物。
   - 忽略交付产物、实际本地配置和 SDD 草稿；不得把本地凭证或生成临时目录纳入候选。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -count=1 -run '^Test_(RewriteResponses|Protocol)_' ./tools/rspgen ./framework/packet`
   Expected: 匹配的两个测试组都运行；验证仅合格响应有适配、失败不替换、字段与错误段正确。
   Run: `bash -n scripts/gen-proto.sh && bash scripts/gen-proto.sh --check packet`
   Expected: 脚本可解析，从干净暂存目录复现框架生成物，不写其他目标。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l framework/packet/error_code.pb.go framework/packet/envelope.pb.go framework/packet/protocol_test.go tools/rspgen/main.go tools/rspgen/main_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.1` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.1` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -76,24 +78,32 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -count=1 -run '^Test_(RewriteResponses|Protocol)_' ./tools/rspgen ./framework/packet`；退出码 0；证据位置 `修复轮 1，最终候选 tree:2d457ad3c1ae197dfbc82ed32581357845d91814；重跑通过：rspgen 8/8 子测试、packet 6/6 子测试`、`tools/rspgen/main_test.go:16 (Test_RewriteResponses_Eligibility; six subtests passed)`、`tools/rspgen/main_test.go:74 (Test_RewriteResponses_PreservesFileOnFailure; two subtests passed)`、`framework/packet/protocol_test.go:12 (Test_Protocol_ErrorCode; three subtests passed)`、`framework/packet/protocol_test.go:48 (Test_Protocol_ErrorEnvelope; three subtests passed; AC-59 protocol shape only)`。
+- **行为证据**：命令 `bash -n scripts/gen-proto.sh && bash scripts/gen-proto.sh --check packet`；退出码 0；证据位置 `Git Bash 5.3.15 (/usr/bin/bash) on tree:2d457ad3c1ae197dfbc82ed32581357845d91814; scripts/gen-proto.sh unchanged since tree:1ef5670276e75274d064188a44e105cfc8a7cfb5`、`scripts/gen-proto.sh:104 (Generated files match: packet)`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `修复轮 1 on tree:2d457ad3c1ae197dfbc82ed32581357845d91814; 输出 rulecheck: 通过`、`framework/packet/protocol_test.go:11,47 与 tools/rspgen/main_test.go:15,74：四个新增导出测试函数均已有以函数名开头的简体中文标准文档注释`。
+- **行为证据**：命令 `gofmt -l framework/packet/error_code.pb.go framework/packet/envelope.pb.go framework/packet/protocol_test.go tools/rspgen/main.go tools/rspgen/main_test.go`；退出码 0；证据位置 `修复轮 1 on tree:2d457ad3c1ae197dfbc82ed32581357845d91814; 输出为空（0 个文件被列出）`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `修复轮 1 on tree:2d457ad3c1ae197dfbc82ed32581357845d91814; Workflow structure check: OK（未检查 implementation anchors，不构成验收）`、`检查前后候选 ID 均为 tree:2d457ad3c1ae197dfbc82ed32581357845d91814`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待独立复核时记录
-  - 复核候选：尚未生成
+  - 实现者：`implement-1-1-fix`
+  - 复核者：`review-1-1`
+  - 复核候选：`tree:2d457ad3c1ae197dfbc82ed32581357845d91814`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 项目规范 §1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 项目规范 §1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 项目规范 §3.7.14 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 项目规范 §3.7.16 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 项目规范 §3.9 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 代码规范 §3.1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 代码规范 §8.1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
-  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.1 | 通过 | `go.mod:1-3` 唯一 Go module 且 go 1.26.8 未改；`scripts/gen-proto.sh:1-2,34-45` 为 POSIX 入口并锁定 protoc 37.0-rc3/protoc-gen-go v1.36.12，真实 Git Bash `--check packet` 退出 0 |
+  | 项目规范 §1.2 | 通过 | `framework/packet/error_code.proto:8-11` 仅 OK=0、UNKNOWN=-1、INTERNAL=1；`envelope.proto:8-11` 为 int32 code=1、string msg=2、string trace_id=3；`protocol_test.go:12-90` 断言字段与枚举；运行期强制及 HTTP 恢复留后续任务 |
+  | 项目规范 §1.5 | 通过 | 生成物由 `scripts/gen-proto.sh` 从 proto 源生成且 `--check packet` 实测一致；`.gitignore:1-6` 忽略输出、本地配置、SDD 草稿和生成临时目录；本任务无 README/docs 需同步 |
+  | 项目规范 §3.7.14 | 通过 | `error_code.proto:8-11`、`envelope.proto:8-11` 只登记框架错误段与失败信封，无业务状态、规则或持久化事实 |
+  | 项目规范 §3.7.16 | 通过 | 协议只有 code/msg/trace_id，作为 BFF 跨进程解码与处理器/入口诊断契约；见 `design.md:84,97,176,203`，非内部 DTO 或持久化模型 |
+  | 项目规范 §3.9 | 通过 | `tools/rspgen/` 单工具一目录；`scripts/gen-proto.sh:9,15,30` 根相对与失败退出；`go.mod`/`go.sum` 由 Go 工具维护，无运行时反向依赖 tools |
+  | 代码规范 §3.1.3 | 通过 | `tools/rspgen/main.go:64,76,99,106` 说明忽略写错误理由、合格响应的判据、清理顺序；`scripts/gen-proto.sh:33,97,108` 说明版本锁、CRLF 兼容与先备份再发布 |
+  | 代码规范 §3.1.5 | 通过 | `tools/rspgen/main.go:1`、`tools/rspgen/main_test.go:1`、`framework/packet/protocol_test.go:1` 文件职责注释；脚本文件名、根目录与用法约束明确 |
+  | 代码规范 §3.3 | 通过 | 手写注释均为简体中文与 `// ` 格式；`framework/packet/protocol_test.go:11,47`、`tools/rspgen/main_test.go:15,74` 四个测试函数有以函数名开头的标准文档注释；proto 字段/枚举注释在同行行尾 |
+  | 代码规范 §8.1.5 | 通过 | `tools/rspgen/main.go:100-127` CreateTemp 后立即 defer 关闭/清理，错误路径保留原因；`tools/rspgen/main_test.go:75-118` 断言解析失败/取消不替换原文件 |
+  | 测试规范 §5.1 | 通过 | 表驱动 `t.Run(tc.name)`，子测试含 `[BR-22/AC-62]`/`[BR-22/AC-59]`，覆盖合格/非响应/错类型/缺字段、解析失败、取消、枚举与信封字段（`main_test.go:16-118`、`protocol_test.go:12-90`），无真实外部 I/O |
+  | 测试规范 §5.3 | 通过 | 精确断言字段、枚举与文件不变（`main_test.go:60-65,107-114,121-158`、`protocol_test.go:35-42,79-86`）；辅助函数标 `t.Helper`，失败信息含 got/want |
+
+- **复核结论**：`review-1-1` 独立复审通过；修复轮 1 已消除 `rulecheck` 的四个测试文档注释失败，候选标识一致。
 
 ### Task 1.2: 加载并校验分组配置
 

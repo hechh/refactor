@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package packet;
+
+option go_package = "platform-admin/framework/packet;packet";
+
+// ErrorEnvelope 只用于框架失败；写入方必须提供非零错误码和非空公开消息。
+message ErrorEnvelope {
+  int32 code = 1;      // 框架错误码；客户端按该值解释结果。
+  string msg = 2;      // 可公开的兼容消息，不携带内部原因。
+  string trace_id = 3; // 与响应头关联的请求标识，不包含凭证。
+}
