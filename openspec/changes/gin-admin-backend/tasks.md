@@ -212,25 +212,25 @@
 
 **依赖与前置条件：** 1.1 完成。Q-11 已按 design §2.4 冻结，本任务落成实际字段、索引、约束与初值；Q-08 的任职证据、Q-13 的审计保留只限制其对应细节。不能安全定型时暂停对应迁移，不向未知库执行 Up/Down。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 1.3 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 按设计分开业务 Req/Rsp 与存储数据模型。先建立管理状态、绑定/委派及审计，再建立会话、声明消费、复核与安全代次。核对反向索引、三类版本、事件唯一约束、权限项唯一来源、审计不级联。
   - 迁移反向清理依赖；仅生成模型目标。数据库方言、行锁、真实迁移和回退在另外批准的工程验证中检验，静态检查不证明数据库已执行。
   - 本任务是迁移与生成检查，不建虚构单测；记录适用的约束检查和留待工程验证的边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `goose -dir migrations validate`
   Expected: 两份迁移编号唯一、切段有效；只校验迁移文本，不连接数据库，不执行 Up/Down。
   Run: `bash scripts/gen-proto.sh --check model && go build -mod=readonly ./protobuf/pb`
   Expected: 模型生成可重现、业务生成包可编译；持久化消息不借用 Req/Rsp。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l protobuf/pb/admin_model.pb.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.3` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.3` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -239,23 +239,26 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `goose -dir migrations validate`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-1.3/verification-output.txt：goose version v3.30.1，命令无输出，exit_code=0`、`migrations/00001_admin_state.sql:1-130：Up 建立 8 张管理状态相关表并含唯一键/反向索引，Down 逆序 DROP；Goose 切段有效`、`migrations/00002_admin_security.sql:1-116：Up 建立 7 张安全账本相关表并含凭证摘要/登录结果/事件唯一约束，Down 逆序 DROP；Goose 切段有效`。
+- **行为证据**：命令 `bash scripts/gen-proto.sh --check model && go build -mod=readonly ./protobuf/pb`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-1.3/verification-output.txt：Generated files match: model，exit_code=0；gofmt -l protobuf/pb/admin_model.pb.go 无列出路径`、`protobuf/proto/admin_model.proto:1-224：独立 AdminTenantSerializationModel、AdminAccountModel、AdminRoleGroupModel、AdminGroupPermissionModel、AdminGroupMemberModel、AdminGroupDelegateModel、AdminAuditModel、AdminEventModel、AdminReviewWorkItemModel、AdminSessionModel、AdminLoginConsumptionModel、AdminRefreshHistoryModel、AdminRefreshRetryModel、AdminSecurityStateModel、AdminSecurityEvidenceModel`、`protobuf/pb/admin_model.pb.go:1-2076 由 protoc-gen-go v1.36.12 从 admin_model.proto 生成，package pb，仅依赖 protobuf 运行时；未手改`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-1-3`
+  - 复核者：`review-1-3`
+  - 复核候选：`tree:18cffe46cba58aee4089bc1fc1274695f3858608`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.1 | 待复核 | - |
-  | 项目规范 §1.2 | 待复核 | - |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.1.7 | 待复核 | - |
-  | 项目规范 §3.1.8 | 待复核 | - |
-  | 项目规范 §3.2.2 | 待复核 | - |
-  | 项目规范 §3.2.8 | 待复核 | - |
-  | 项目规范 §3.9 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
+  | 项目规范 §1.1 | 通过 | `admin_model.proto:1-5` proto3 与 go_package 一致，`migrations/*.sql` Goose Up/Down；独立复跑 `goose -dir migrations validate` 退出 0、Git Bash `scripts/gen-proto.sh --check model` 输出一致 |
+  | 项目规范 §1.2 | 通过 | `protobuf/proto/admin_model.proto:12-224` 为独立 Admin…Model/枚举（15 模型、4 枚举），无 Req/Rsp；DDL 唯一权威、pb.go 仅 protobuf 运行时依赖且未手改 |
+  | 项目规范 §1.4 | 通过 | 四文件落在 design §3.3 的 admin 独占持久化模型/迁移路径；无 framework/shared/domain 代码；生成包不回引业务包 |
+  | 项目规范 §3.1.7 | 通过 | 文件名与平铺目录符合 `domain_model.proto` 命名约定，15 Model+4 enum 类型名唯一，独立脚本核对无重复 |
+  | 项目规范 §3.1.8 | 通过 | `admin_model.proto:3-5` 使用规定 go_package、无 import、无子目录或 .go 源文件 |
+  | 项目规范 §3.2.2 | 通过 | `protobuf/pb/admin_model.pb.go:1-6` 为 protoc-gen-go v1.36.12 生成；`--check model` 与 `go build -mod=readonly ./protobuf/pb` 退出 0，未手改 |
+  | 项目规范 §3.2.8 | 通过 | `admin_model.pb.go:9-16` 仅标准库/protobuf 运行时；无手写生成包文件；`gofmt -l` 无输出；生成内容一致 |
+  | 项目规范 §3.9 | 通过 | 迁移 `00001_admin_state.sql:5-130`、`00002_admin_security.sql:5-116` Up/Down 完整逆序，无 INSERT 种子、无外键级联；`goose validate` 退出 0 |
+  | 代码规范 §9.3 | 通过 | 无 SQL 拼接或硬编码密钥；外部 ID 有界 VARCHAR，摘要 BINARY(32)，重试结果字段加密保存；无令牌明文、密钥或原始回调体字段 |
+
+- **复核结论**：`review-1-3` 独立复核通过；15 个模型对应 15 张表，唯一键/反向索引/版本根/初值、Down 逆序与 Q-08/Q-12/Q-13 保守边界均满足；静态验证不证明真实 MySQL 执行。
 
 ### Task 1.4: 冻结版本化 BFF 接口源与业务错误枚举
 
