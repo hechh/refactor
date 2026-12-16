@@ -20,7 +20,6 @@ def task_document(files: Sequence[str]) -> str:
     return f"""# fixture
 
 <!-- plan-format: v3 -->
-<!-- change-type: governance -->
 
 ### Task 1.1: 候选工具案例
 

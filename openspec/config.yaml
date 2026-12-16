@@ -9,7 +9,7 @@ context: |
   Propose 交付规划制品。用户直接调用 Superpowers 的 subagent-driven-development 即可执行选定的计划；使用 SDD 时必须加载仓库本地适配 openspec-sdd-enterprise，按未提交候选 tree:<sha> 独立复核、通过后再提交并运行 sdd_candidate.py verify，不得使用上游先提交后审查、提交区间 review-package 或 ruling/parked 放行。
   项目骨架、目录演进、依赖边界与放置程序见《项目规范》；契约命名、字段与错误码见其「契约约定」。OpenSpec Schema 与模板只引用角色和规则，不复制具体路径；生成 design.md 时必须按放置程序填写放置决议表。
   DDD 分析及 02-ddd-architecture.md 只设计业务模块内部（`internal/module/<业务模块>/`），以模块外的契约和依赖为输入。变更需要修改模块外文件时，按《项目规范》在 design.md 的放置决议表单列并标记「非 DDD 设计」，实施按 tasks.md 和适用规范执行。
-  design.md 必须同时包含放置决议表和归属裁决块。tasks.md 必须记录 change-type。代码变更以及修改可执行行为、需要运行用例的治理/文档变更，正式验收使用 acceptance.md。
+  design.md 必须同时包含放置决议表和归属裁决块。变更创建时必须在 `.openspec.yaml` 记录 `x-change-type: code | governance | docs`；检查器据此在生成 `tasks.md` 前执行代码设计门禁。代码变更以及修改可执行行为、需要运行用例的治理/文档变更，正式验收使用 acceptance.md。
   Superpowers、跨会话及子 Agent 交接传递实际仓库根目录、目标阶段、任务、所用制品与证据，不注入其他阶段的规范正文或摘录。阶段切换保留讨论与草稿，只改变生效规则。
 
 # 针对特定产物的附加约束规则
@@ -24,7 +24,7 @@ rules:
     - '必须包含 `<!-- affected-modules: ... -->` 和唯一 `<!-- module-attribution -->` 块；在归属裁决表的「需求/规则」列列出纳入范围内的 R-xx 与全部 BR-xx/AC-xx，同一行可填写多个编号；多业务模块逐模块裁决，只读依赖写「无代码变更」；功能模块、页面、接口或用例不是归属单位，非业务模块行填实际骨架角色，纯底座把「平台底座、无业务模块」写在裁决依据列；`tasks.md` 只从放置决议和归属裁决复制路径。'
 
   tasks:
-    - '顶部记录 `change-type: code | governance | docs`。代码变更在验收时必须有 acceptance.md，`## 验证` 只写「验证：见 acceptance.md」；仅需静态核对的治理/文档变更在 `## 验证` 记录结论，不建报告；修改工作流等可执行行为、需要运行用例的治理/文档变更也使用 acceptance.md，`## 验证` 只写「验证：见 acceptance.md」。'
+    - '变更创建时在 `.openspec.yaml` 记录 `x-change-type: code | governance | docs`，它是唯一类型来源，`tasks.md` 不再重复声明。代码变更在验收时必须有 acceptance.md，`## 验证` 只写「验证：见 acceptance.md」；仅需静态核对的治理/文档变更在 `## 验证` 记录结论，不建报告；修改工作流等可执行行为、需要运行用例的治理/文档变更也使用 acceptance.md，`## 验证` 只写「验证：见 acceptance.md」。'
     - 代码任务的 Step 0 按实际工作树 AGENTS.md 的 IMPLEMENTATION 白名单读取项目规范、代码规范及命中的补充条款。治理/文档任务读 AGENTS.md 的「其他」阶段，不加载代码/测试/DDD 正文。
     - 每个任务项必须标注关联的 BR-xx / AC-xx 编号与目标文件路径。纯基础设施任务可写「BR：无，依据：…」。目标路径从 design.md 的实际路径复制，业务模块的写入文件逐个从放置决议表复制。不得自行猜测目标路径或复制 Schema 示例路径。
     - 行为验证使用进程内单元测试，必要时替换外部依赖并保留被测实现。执行记录填写测试命令的退出码，行为结论以用例断言为依据。

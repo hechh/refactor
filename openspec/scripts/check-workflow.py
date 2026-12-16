@@ -76,7 +76,12 @@ DDD_SCOPE_RE = re.compile(
     r"^[ \t]*<!-- ddd-scope -->\r?\n(.*?)^[ \t]*<!-- /ddd-scope -->[ \t]*\r?$",
     re.MULTILINE | re.DOTALL,
 )
-CHANGE_TYPE_RE = re.compile(r"<!--\s*change-type:\s*(code|governance|docs)\s*-->")
+CHANGE_TYPES = {"code", "governance", "docs"}
+CHANGE_TYPE_METADATA_KEY = "x-change-type"
+CHANGE_TYPE_METADATA_ERROR = (
+    "Change metadata .openspec.yaml must record exactly one "
+    "x-change-type: code|governance|docs."
+)
 ID_RE = re.compile(r"\b(?:R|BR|AC)-\d+\b")
 RULE_ID_RE = re.compile(r"\b(?:BR|AC)-\d+\b")
 R_ID_RE = re.compile(r"\bR-\d+\b")
@@ -368,11 +373,25 @@ def verification_points_to_acceptance(body: str) -> bool:
 
 
 def get_change_type(directory: Path) -> str:
-    tasks_path = directory / "tasks.md"
-    if not tasks_path.is_file():
+    metadata_path = directory / ".openspec.yaml"
+    if not metadata_path.is_file():
         return ""
-    match = CHANGE_TYPE_RE.search(read_text(tasks_path))
-    return match.group(1) if match else ""
+    assignments = 0
+    found: List[str] = []
+    for raw_line in read_text(metadata_path).splitlines():
+        # OpenSpec 的变更元数据是顶层 YAML；只接受不被缩进的顶层键。
+        if not raw_line or raw_line != raw_line.lstrip() or raw_line.startswith("#"):
+            continue
+        key, separator, raw_value = raw_line.partition(":")
+        if not separator or key.strip() != CHANGE_TYPE_METADATA_KEY:
+            continue
+        assignments += 1
+        value = raw_value.split("#", 1)[0].strip().strip("'\"")
+        if value:
+            found.append(value)
+    if assignments == 1 and len(found) == 1 and found[0] in CHANGE_TYPES:
+        return found[0]
+    return ""
 
 
 def in_scope_ids(baseline: str) -> List[str]:
@@ -1115,7 +1134,7 @@ def test_attribution(
             design, skeleton
         ):
             failures.append(
-                "change-type: code with affected-modules 无 requires a platform-only placement table: "
+                "x-change-type: code with affected-modules 无 requires a platform-only placement table: "
                 "at least one real path, no internal/module/ path, and no protobuf/ or internal/contract/ path."
             )
 
@@ -1234,6 +1253,7 @@ def test_plan_format(
     failures: List[str],
     warnings: List[str],
     skeleton: Optional[Sequence[Entry]] = None,
+    change_type: Optional[str] = None,
 ) -> None:
     tasks_path = directory / "tasks.md"
     if not tasks_path.is_file():
@@ -1254,9 +1274,11 @@ def test_plan_format(
         )
     catalog = load_rule_clauses() if plan_version == "v3" else {}
 
-    change_type = get_change_type(directory)
+    if change_type is None:
+        change_type = get_change_type(directory)
+        if not change_type:
+            failures.append(CHANGE_TYPE_METADATA_ERROR)
     if not change_type:
-        failures.append("tasks.md must record <!-- change-type: code|governance|docs -->.")
         change_type = "code"
 
     if not re.search(r"^## 验证[ \t]*\r?$", text, re.MULTILINE):
@@ -1509,6 +1531,14 @@ def test_change_artifacts(
     check_annex = annex_path.is_file()
     change_type = get_change_type(directory)
 
+    if not change_type:
+        failures.append(CHANGE_TYPE_METADATA_ERROR)
+    elif change_type == "code" and not design_path.is_file():
+        failures.append(
+            "Code change requires design.md with capability-ownership and design-review "
+            "before tasks.md can be generated."
+        )
+
     if design_path.is_file():
         design = read_text(design_path)
         statuses = re.findall(r"<!--[ \t]*ddd-status:[ \t]*([^<>\r\n]*?)[ \t]*-->", design)
@@ -1535,7 +1565,7 @@ def test_change_artifacts(
             ):
                 failures.append(f"DDD annex section missing: {section}")
 
-    test_plan_format(directory, failures, warnings, skeleton)
+    test_plan_format(directory, failures, warnings, skeleton, change_type=change_type)
     if require_acceptance:
         tasks_path = directory / "tasks.md"
         tasks_text = read_text(tasks_path) if tasks_path.is_file() else ""
@@ -1561,7 +1591,6 @@ def selftest_plan(
     clause_lines = "\n".join(f"- {clause}" for clause in clauses)
     row_lines = "\n".join(f"  | {clause} | {verdict} | {evidence} |" for clause, verdict, evidence in rows)
     return f"""<!-- plan-format: {plan_version} -->
-<!-- change-type: code -->
 <!-- sdd-candidate-format: tree -->
 
 ## Review Focus
@@ -1698,6 +1727,14 @@ def selftest_design_review(
     )
 
 
+def selftest_metadata(change_type: str = "code") -> str:
+    return (
+        "schema: openspec-ddd-enterprise\n"
+        "created: 2026-12-16\n"
+        f"x-change-type: {change_type}\n"
+    )
+
+
 def run_self_test() -> int:
     catalog = load_rule_clauses()
     failures: List[str] = []
@@ -1783,6 +1820,7 @@ def run_self_test() -> int:
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             (directory / "tasks.md").write_text(text, encoding="utf-8")
+            (directory / ".openspec.yaml").write_text(selftest_metadata(), encoding="utf-8")
             actual: List[str] = []
             warnings: List[str] = []
             test_plan_format(directory, actual, warnings)
@@ -1812,6 +1850,7 @@ def run_self_test() -> int:
             directory = Path(tmp) / "change"
             directory.mkdir()
             (directory / "tasks.md").write_text(text, encoding="utf-8")
+            (directory / ".openspec.yaml").write_text(selftest_metadata(), encoding="utf-8")
             actual_failures: List[str] = []
             actual_warnings: List[str] = []
             test_plan_format(directory, actual_failures, actual_warnings)
@@ -1823,6 +1862,18 @@ def run_self_test() -> int:
                 failures.append(f"自检 {name} 未产生预期失败 {expected_failures}: {actual_failures}")
             if not all(any(token in warning for warning in actual_warnings) for token in expected_warnings):
                 failures.append(f"自检 {name} 未产生预期警告 {expected_warnings}: {actual_warnings}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        (directory / "tasks.md").write_text(
+            selftest_plan("v3", clauses, rows, True), encoding="utf-8"
+        )
+        actual = []
+        test_plan_format(directory, actual, [])
+        if not any(CHANGE_TYPE_METADATA_ERROR in message for message in actual):
+            failures.append(
+                f"自检 plan 缺少变更类型元数据时必须失败: {actual}"
+            )
 
     attribution_baseline = """# 自检需求基线
 ## 1. 范围
@@ -2289,6 +2340,7 @@ def run_self_test() -> int:
     for name, design_text, expected, should_pass in integration_cases:
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
+            (directory / ".openspec.yaml").write_text(selftest_metadata(), encoding="utf-8")
             (directory / "01-requirements-baseline.md").write_text(integration_baseline, encoding="utf-8")
             (directory / "design.md").write_text(design_text, encoding="utf-8")
             (directory / "tasks.md").write_text(integration_tasks, encoding="utf-8")
@@ -2308,6 +2360,113 @@ def run_self_test() -> int:
                 any(token in message for message in actual) for token in expected
             ):
                 failures.append(f"自检 integration {name} 未产生预期失败 {expected}: {actual}")
+
+    metadata_cases = [
+        ("plain", selftest_metadata(), "code"),
+        ("quoted", "x-change-type: 'governance'\n", "governance"),
+        ("inline comment", "x-change-type: docs # docs-only\n", "docs"),
+        ("missing key", "schema: openspec-ddd-enterprise\ncreated: 2026-12-16\n", ""),
+        ("invalid value", "x-change-type: feature\n", ""),
+        ("duplicate key", "x-change-type: code\nx-change-type: governance\n", ""),
+        ("nested key", "nested:\n  x-change-type: code\n", ""),
+    ]
+    for name, metadata_text, expected in metadata_cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / ".openspec.yaml").write_text(metadata_text, encoding="utf-8")
+            actual_type = get_change_type(directory)
+            if actual_type != expected:
+                failures.append(
+                    f"自检 metadata {name} 期望 {expected!r}，实际 {actual_type!r}"
+                )
+
+    pre_task_cases = [
+        ("valid code design before tasks", integration_design, "code", [], True),
+        (
+            "missing ownership block before tasks",
+            ownership_block_re.sub("", integration_design),
+            "code",
+            ["exactly one bounded capability-ownership block"],
+            False,
+        ),
+        (
+            "missing design review block before tasks",
+            runtime_design,
+            "code",
+            ["exactly one bounded design-review block"],
+            False,
+        ),
+        (
+            "missing design before tasks",
+            None,
+            "code",
+            ["Code change requires design.md"],
+            False,
+        ),
+        (
+            "missing change type metadata before tasks",
+            integration_design,
+            "",
+            [CHANGE_TYPE_METADATA_ERROR],
+            False,
+        ),
+        (
+            "invalid change type metadata before tasks",
+            integration_design,
+            "invalid",
+            [CHANGE_TYPE_METADATA_ERROR],
+            False,
+        ),
+    ]
+    for name, design_text, metadata_value, expected, should_pass in pre_task_cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "01-requirements-baseline.md").write_text(integration_baseline, encoding="utf-8")
+            if metadata_value:
+                (directory / ".openspec.yaml").write_text(
+                    selftest_metadata(metadata_value), encoding="utf-8"
+                )
+            if design_text is not None:
+                (directory / "design.md").write_text(design_text, encoding="utf-8")
+            actual = []
+            warnings = []
+            test_change_artifacts(
+                Path(__file__).resolve().parents[2],
+                directory,
+                skeleton,
+                False,
+                actual,
+                warnings,
+            )
+            if should_pass and actual:
+                failures.append(f"自检 pre-task {name} 应通过但失败: {actual}")
+            if not should_pass and not all(
+                any(token in message for message in actual) for token in expected
+            ):
+                failures.append(f"自检 pre-task {name} 未产生预期失败 {expected}: {actual}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        (directory / "01-requirements-baseline.md").write_text(integration_baseline, encoding="utf-8")
+        (directory / "design.md").write_text(integration_design, encoding="utf-8")
+        (directory / "tasks.md").write_text(
+            "<!-- change-type: code -->\n" + integration_tasks, encoding="utf-8"
+        )
+        actual = []
+        warnings = []
+        test_change_artifacts(
+            Path(__file__).resolve().parents[2],
+            directory,
+            skeleton,
+            False,
+            actual,
+            warnings,
+        )
+        if not any(CHANGE_TYPE_METADATA_ERROR in message for message in actual):
+            failures.append(
+                "自检 legacy tasks marker 不应作为变更类型来源，缺少元数据必须失败: "
+                f"{actual}"
+            )
 
     attribution_cases = [
         ("platform role column", "独立基础库", [], True),

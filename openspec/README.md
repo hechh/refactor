@@ -33,6 +33,7 @@ Explore 讨论
   openspec new change <change-name> --schema openspec-ddd-enterprise
   ```
 - 当前仓库 Schema：`openspec-ddd-enterprise`，模板位于 `openspec/schemas/openspec-ddd-enterprise/templates/`。
+- 创建后立即在 `.openspec.yaml` 写入 `x-change-type: code | governance | docs`；它是变更类型的唯一来源，检查器据此在 `tasks.md` 生成前执行代码设计门禁。旧的 `tasks.md` 类型标记不再生效，已有变更须先补齐该字段。
 - 不要把与本次工作无关的既有暂存修改混入候选或提交，不要使用 `git add -A` 清扫工作区。
 
 ## 3. 各阶段怎么用
@@ -105,11 +106,10 @@ design 同时保留放置决议表和归属裁决块；tasks 使用 tasks v3 和
 
 归属裁决单位是**业务模块**（`internal/module/<业务模块>/`）或实际平台角色，不是“功能模块”、页面、接口或用例。若一个功能跨多个业务模块，必须逐模块裁决；只读依赖模块写「无代码变更」。纯底座变更写 `affected-modules: 无`，角色列填实际骨架角色；纯治理/文档变更按占位行处理。
 
-`tasks.md` 顶部必须有：
+`tasks.md` 顶部必须有（变更类型由 `.openspec.yaml` 的 `x-change-type` 声明，不写入 `tasks.md`）：
 
 ```markdown
 <!-- plan-format: v3 -->
-<!-- change-type: code | governance | docs -->
 <!-- sdd-candidate-format: tree -->
 ```
 
@@ -124,7 +124,13 @@ design 同时保留放置决议表和归属裁决块；tasks 使用 tasks v3 和
 - 每个任务有可执行 `Run:` 与对应 `Expected:`。
 - 修改工作流等可执行行为、需要运行用例的治理/文档变更也按验收规范写 `acceptance.md`；只做静态核对的治理/文档变更才直接在 `tasks.md` 的 `## 验证` 记录结论。
 
-生成后校验：
+代码变更在生成 `tasks.md` 前也必须运行同一检查器；此时不要求 `tasks.md` 存在，但会校验 `x-change-type`、`design.md` 的能力归属与独立设计复核：
+
+```powershell
+python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/<change-name>
+```
+
+全部制品生成后校验：
 
 ```powershell
 openspec status --change <change-name> --json
