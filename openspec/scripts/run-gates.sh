@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# 业务仓库统一门禁入口：先跑不依赖 Go 的工作流自检，再仅在存在 go.mod 时追加 Go 门禁。
-# 纯工作流仓库没有 go.mod，可直接运行 run-workflow-gates.sh，或运行本脚本自动跳过 Go。
+# 本地全量门禁唯一总入口：先跑不依赖 Go 的工作流自检，再仅在存在 go.mod 时追加 Go 门禁。
+# 调用本入口一次即可，不要再在其前单独运行 run-workflow-gates.sh；CI 才按分项调用子入口。
+# 纯工作流仓库没有 go.mod，本脚本会完成工作流自检并自动跳过 Go。
+# 逐任务不运行本脚本；全量门禁在批次收敛后的 VERIFICATION 与 CI 执行。
 #
 # 用法：bash openspec/scripts/run-gates.sh
 set -euo pipefail

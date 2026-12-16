@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create and verify reviewable SDD candidates without committing first.
+"""Create, hand off, record, and verify reviewable SDD candidates without committing first.
 
 The upstream Superpowers review package is based on BASE..HEAD commits.  This
 repository reviews an uncommitted task candidate before the controller commits
@@ -7,6 +7,10 @@ it.  This tool snapshots only the task's declared Files into a Git tree object,
 so the candidate has a stable ``tree:<sha>`` identifier without changing the
 real index, HEAD, or branch.  After the controller commits the approved files,
 ``verify`` checks that the committed payload still equals that tree.
+
+``dispatch`` renders the role prompt from the exact Task block, and ``record``
+applies the manifest candidate plus the implementer's command/result record to
+that Task block without touching the independent reviewer's verdict columns.
 """
 
 from __future__ import annotations
@@ -25,6 +29,11 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 
 TREE_CANDIDATE_RE = re.compile(r"^tree:([0-9a-f]{40}|[0-9a-f]{64})$")
+TASK_BLOCK_RE = re.compile(
+    r"^### Task ([A-Za-z0-9.]+):[^\r\n]*\r?\n(.*?)(?=^### Task |^## |\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+PLACEHOLDER_RE = re.compile(r"\{\{([A-Z_]+)\}\}")
 TASK_RE = re.compile(
     r"^### Task ([A-Za-z0-9.]+):[^\r\n]*\r?\n(.*?)(?=^### Task |\Z)",
     re.MULTILINE | re.DOTALL,
@@ -251,6 +260,121 @@ def ensure_sdd_scratch_root(repo: Path) -> Path:
     return base
 
 
+def task_scratch_dir(repo: Path, change_dir: Path, task_id: str) -> Path:
+    return ensure_sdd_scratch_root(repo) / change_dir.name / f"task-{task_id}"
+
+
+def read_change_type(change_dir: Path) -> str:
+    metadata_path = change_dir / ".openspec.yaml"
+    if not metadata_path.is_file():
+        return ""
+    assignments = 0
+    found: List[str] = []
+    for raw_line in metadata_path.read_text(encoding="utf-8-sig").splitlines():
+        if not raw_line or raw_line != raw_line.lstrip() or raw_line.startswith("#"):
+            continue
+        key, separator, raw_value = raw_line.partition(":")
+        if separator and key.strip() == "x-change-type":
+            assignments += 1
+            value = raw_value.split("#", 1)[0].strip().strip("'\"")
+            if value:
+                found.append(value)
+    if assignments == 1 and len(found) == 1 and found[0] in {"code", "governance", "docs"}:
+        return found[0]
+    return ""
+
+
+def dispatch_stage(change_dir: Path) -> str:
+    change_type = read_change_type(change_dir)
+    if change_type == "code":
+        return "IMPLEMENTATION"
+    if change_type in {"governance", "docs"}:
+        return "治理"
+    raise CandidateError(
+        "无法确定目标阶段：变更目录缺少有效的 .openspec.yaml x-change-type: code|governance|docs。"
+    )
+
+
+def find_task_block(tasks_text: str, task_id: str) -> re.Match[str]:
+    matches = list(TASK_BLOCK_RE.finditer(tasks_text))
+    selected = [match for match in matches if match.group(1) == task_id]
+    if len(selected) != 1:
+        available = ", ".join(match.group(1) for match in matches) or "无"
+        raise CandidateError(f"未找到唯一的 Task {task_id}；可用任务: {available}")
+    return selected[0]
+
+
+def extract_run_expectations(task_block: str) -> str:
+    lines = [
+        line.strip()
+        for line in task_block.splitlines()
+        if re.match(r"^(?:Run|Expected):", line.strip())
+    ]
+    if not lines:
+        return "- 任务块未单列 Run / Expected；按完整任务块执行。"
+    return "\n".join(f"- {line}" for line in lines)
+
+
+def extract_run_commands(task_block: str) -> List[str]:
+    commands: List[str] = []
+    for line in task_block.splitlines():
+        match = re.match(r"^\s*Run:\s*(.+?)\s*$", line)
+        if not match:
+            continue
+        raw = match.group(1).strip()
+        code_spans = CODESPAN_RE.findall(raw)
+        command = code_spans[0] if code_spans else raw
+        if command and not re.search(r"<[^<>]+>", command):
+            commands.append(command)
+    return commands
+
+
+def markdown_code(text: str) -> str:
+    if "`" in text:
+        return f"`` {text} ``"
+    return f"`{text}`"
+
+
+def fill_placeholders(template: str, values: Dict[str, str]) -> str:
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name not in values:
+            raise CandidateError(f"派发模板包含未知占位符: {{{{{name}}}}}")
+        return values[name]
+
+    rendered = PLACEHOLDER_RE.sub(replace, template)
+    leftover = sorted(set(PLACEHOLDER_RE.findall(rendered)))
+    if leftover:
+        raise CandidateError("派发模板仍有未替换占位符: " + ", ".join(leftover))
+    return rendered
+
+
+def write_result_template(path: Path, task_id: str, commands: Sequence[str]) -> bool:
+    if path.exists():
+        return False
+    payload = {
+        "task": task_id,
+        "implementer": "",
+        "commands": [
+            {"command": command, "exit_code": None, "evidence": []}
+            for command in commands
+        ],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
+def resolve_manifest_path(raw: str) -> Path:
+    path = Path(raw)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    path = path.resolve()
+    if not path.is_file():
+        raise CandidateError(f"manifest 不存在: {path}")
+    return path
+
+
 def tree_entries(repo: Path, tree: str, paths: Sequence[str]) -> Dict[str, Dict[str, str]]:
     result = run_git(repo, ["ls-tree", "-r", "-z", "--full-tree", tree, "--", *paths])
     entries: Dict[str, Dict[str, str]] = {}
@@ -419,6 +543,240 @@ def load_manifest(path: Path) -> Dict[str, object]:
     return data
 
 
+def validate_manifest_candidate(repo: Path, manifest: Dict[str, object]) -> str:
+    tree = str(manifest.get("tree", ""))
+    candidate = str(manifest.get("candidate", ""))
+    if not TREE_CANDIDATE_RE.fullmatch(candidate) or candidate != f"tree:{tree}":
+        raise CandidateError("manifest 的候选标识不合法。")
+    try:
+        resolved = git_text(repo, ["rev-parse", "--verify", f"{tree}^{{tree}}"])
+    except CandidateError as exc:
+        raise CandidateError(f"manifest 的候选 tree 不存在或无法解析: {candidate}") from exc
+    if resolved != tree:
+        raise CandidateError(f"manifest 的候选 tree 不存在或类型不符: {candidate}")
+    paths = manifest.get("declared_paths")
+    if not isinstance(paths, list) or not paths or not all(isinstance(path, str) for path in paths):
+        raise CandidateError("manifest 的 declared_paths 必须是非空路径列表。")
+    actual_entries = tree_entries(repo, tree, paths)
+    if manifest.get("entries") != actual_entries:
+        raise CandidateError("manifest.entries 与候选 tree 的实际内容不一致，manifest 可能被修改")
+    return candidate
+
+
+def dispatch_command(args: argparse.Namespace) -> Dict[str, object]:
+    repo = discover_repo()
+    change_dir, change_rel = resolve_change_dir(repo, args.change_dir)
+    tasks_text = (change_dir / "tasks.md").read_text(encoding="utf-8-sig")
+    match = find_task_block(tasks_text, args.task)
+    task_block = match.group(0).rstrip("\n")
+    stage = dispatch_stage(change_dir)
+    values: Dict[str, str] = {
+        "WORKDIR": str(repo),
+        "STAGE": stage,
+        "CHANGE_DIR": str(change_dir),
+        "TASK_ID": args.task,
+        "TASK_BLOCK": task_block,
+    }
+    result: Dict[str, object] = {"role": args.role, "task": args.task}
+
+    if args.role == "implementer":
+        if args.manifest:
+            raise CandidateError("implementer 派发不使用 --manifest；审查者派发才需要 snapshot 生成的 manifest。")
+        template_path = repo / ".agents" / "skills" / "openspec-sdd-enterprise" / "implementer-prompt.md"
+        task_dir = task_scratch_dir(repo, change_dir, args.task)
+        result_path = task_dir / "implementer-result.json"
+        report_path = task_dir / "implementer-report.md"
+        default_out = task_dir / "dispatch-implementer.md"
+        values.update(
+            {
+                "RUN_AND_EXPECTED": extract_run_expectations(task_block),
+                "REPORT_PATH": str(report_path),
+                "RESULT_PATH": str(result_path),
+            }
+        )
+        result.update(
+            {
+                "result": str(result_path),
+                "report": str(report_path),
+            }
+        )
+    else:
+        if not args.manifest:
+            raise CandidateError("reviewer 派发需要 --manifest（由 snapshot 返回）。")
+        manifest_path = resolve_manifest_path(args.manifest)
+        manifest = load_manifest(manifest_path)
+        if str(manifest.get("task")) != args.task:
+            raise CandidateError(
+                f"manifest 属于 Task {manifest.get('task')}，不是请求的 Task {args.task}。"
+            )
+        if str(manifest.get("change_path", "")).strip("/") != change_rel.strip("/"):
+            raise CandidateError(
+                f"manifest 的变更目录 {manifest.get('change_path')!r} 与 --change-dir 不一致。"
+            )
+        candidate = validate_manifest_candidate(repo, manifest)
+        candidate_dir = manifest_path.parent
+        review_path = candidate_dir / "review.md"
+        snapshot_dir = candidate_dir / "files"
+        if not review_path.is_file():
+            raise CandidateError(f"审查包不存在: {review_path}")
+        if not snapshot_dir.is_dir():
+            raise CandidateError(f"候选文件快照目录不存在: {snapshot_dir}")
+        template_path = repo / ".agents" / "skills" / "openspec-sdd-enterprise" / "task-reviewer-prompt.md"
+        default_out = candidate_dir / "dispatch-reviewer.md"
+        values.update(
+            {
+                "RUN_AND_EXPECTED": extract_run_expectations(task_block),
+                "CANDIDATE": candidate,
+                "MANIFEST_PATH": str(manifest_path),
+                "REVIEW_PATH": str(review_path),
+                "SNAPSHOT_DIR": str(snapshot_dir),
+            }
+        )
+        result.update(
+            {
+                "candidate": candidate,
+                "manifest": str(manifest_path),
+                "review": str(review_path),
+                "snapshot": str(snapshot_dir),
+            }
+        )
+
+    if not template_path.is_file():
+        raise CandidateError(f"派发模板不存在: {template_path}")
+    rendered = fill_placeholders(template_path.read_text(encoding="utf-8"), values)
+
+    if args.role == "implementer":
+        result["template_created"] = write_result_template(
+            Path(str(result["result"])), args.task, extract_run_commands(task_block)
+        )
+
+    out_path = Path(args.out).resolve() if args.out else default_out
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes((rendered.rstrip("\n") + "\n").encode("utf-8"))
+    result["dispatch"] = str(out_path)
+    return result
+
+
+def _record_text(value: object, label: str, *, allow_angle: bool = True) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise CandidateError(f"{label} 必须是非空字符串。")
+    text = value.strip()
+    if "\n" in text or "\r" in text:
+        raise CandidateError(f"{label} 必须是单行文本。")
+    if not allow_angle and re.search(r"[<>]", text):
+        raise CandidateError(f"{label} 不能包含尖括号占位符。")
+    return text
+
+
+def record_command(args: argparse.Namespace) -> Dict[str, object]:
+    repo = discover_repo()
+    change_dir, change_rel = resolve_change_dir(repo, args.change_dir)
+    manifest_path = resolve_manifest_path(args.manifest)
+    manifest = load_manifest(manifest_path)
+    if str(manifest.get("task")) != args.task:
+        raise CandidateError(
+            f"manifest 属于 Task {manifest.get('task')}，不是请求的 Task {args.task}。"
+        )
+    if str(manifest.get("change_path", "")).strip("/") != change_rel.strip("/"):
+        raise CandidateError(
+            f"manifest 的变更目录 {manifest.get('change_path')!r} 与 --change-dir 不一致。"
+        )
+    candidate = validate_manifest_candidate(repo, manifest)
+
+    result_path = (
+        Path(args.result).resolve()
+        if args.result
+        else task_scratch_dir(repo, change_dir, args.task) / "implementer-result.json"
+    )
+    try:
+        report_data = json.loads(result_path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CandidateError(f"无法读取实现结果记录: {result_path}: {exc}") from exc
+    if not isinstance(report_data, dict):
+        raise CandidateError("实现结果记录必须是 JSON 对象。")
+    if str(report_data.get("task")) != args.task:
+        raise CandidateError(
+            f"实现结果记录属于 Task {report_data.get('task')}，不是 Task {args.task}。"
+        )
+    implementer = _record_text(report_data.get("implementer"), "implementer", allow_angle=False)
+    if "`" in implementer or "|" in implementer:
+        raise CandidateError("implementer 不能包含反引号或竖线。")
+    raw_commands = report_data.get("commands")
+    if not isinstance(raw_commands, list) or not raw_commands:
+        raise CandidateError("实现结果记录必须包含至少一条 commands 命令结果。")
+
+    evidence_lines: List[str] = []
+    for index, raw_command in enumerate(raw_commands, start=1):
+        if not isinstance(raw_command, dict):
+            raise CandidateError(f"commands[{index}] 必须是 JSON 对象。")
+        command = _record_text(raw_command.get("command"), f"commands[{index}].command")
+        exit_code = raw_command.get("exit_code")
+        if not isinstance(exit_code, int) or isinstance(exit_code, bool):
+            raise CandidateError(f"commands[{index}].exit_code 必须是整数。")
+        evidence = raw_command.get("evidence")
+        if not isinstance(evidence, list) or not evidence:
+            raise CandidateError(f"commands[{index}].evidence 必须是非空位置列表。")
+        locations = [
+            _record_text(item, f"commands[{index}].evidence", allow_angle=False)
+            for item in evidence
+        ]
+        rendered_locations = "、".join(markdown_code(item) for item in locations)
+        evidence_lines.append(
+            "**行为证据**：命令 "
+            f"{markdown_code(command)}；退出码 {exit_code}；"
+            f"证据位置 {rendered_locations}。"
+        )
+
+    tasks_path = change_dir / "tasks.md"
+    raw = tasks_path.read_bytes()
+    has_bom = raw.startswith(b"\xef\xbb\xbf")
+    decoded = raw.decode("utf-8-sig")
+    newline = "\r\n" if "\r\n" in decoded else "\n"
+    text = decoded.replace("\r\n", "\n")
+    match = find_task_block(text, args.task)
+    original_block = match.group(0)
+    trailing = original_block[len(original_block.rstrip("\n")) :]
+    core = original_block[: len(original_block) - len(trailing)]
+    lines = core.split("\n")
+    behavior_pattern = re.compile(r"^([ \t]*-[ \t]*)\*\*行为证据\*\*[：:]")
+    positions = [index for index, line in enumerate(lines) if behavior_pattern.match(line)]
+    if not positions:
+        raise CandidateError(f"Task {args.task} 缺少 **行为证据** 字段。")
+    start = positions[0]
+    end = start
+    while end < len(lines) and behavior_pattern.match(lines[end]):
+        end += 1
+    prefix = behavior_pattern.match(lines[start]).group(1)
+    lines[start:end] = [prefix + line for line in evidence_lines]
+    new_core = "\n".join(lines)
+
+    for label, value in (("实现者", f"`{implementer}`"), ("复核候选", f"`{candidate}`")):
+        field_pattern = re.compile(
+            r"^([ \t]*-[ \t]*" + re.escape(label) + r"[：:])[^\n]*$",
+            re.MULTILINE,
+        )
+        new_core, count = field_pattern.subn(
+            lambda field_match, replacement=value: field_match.group(1) + replacement,
+            new_core,
+            count=1,
+        )
+        if count != 1:
+            raise CandidateError(f"Task {args.task} 的规范证据缺少唯一的 {label} 字段。")
+
+    new_text = text[: match.start()] + new_core + trailing + text[match.end() :]
+    encoded = new_text.replace("\n", newline)
+    if has_bom:
+        encoded = "\ufeff" + encoded
+    tasks_path.write_bytes(encoded.encode("utf-8"))
+    return {
+        "task": args.task,
+        "tasks_path": str(tasks_path),
+        "candidate": candidate,
+        "implementer": implementer,
+        "commands": len(raw_commands),
+    }
+
+
 def verify_command(args: argparse.Namespace) -> Dict[str, str]:
     repo = discover_repo()
     manifest_path = Path(args.manifest)
@@ -516,6 +874,27 @@ def build_parser() -> argparse.ArgumentParser:
     snapshot.add_argument("--json", action="store_true", help="Print machine-readable result")
     snapshot.set_defaults(func=snapshot_command)
 
+    dispatch = subparsers.add_parser(
+        "dispatch", help="Render an implementer or reviewer dispatch packet from the exact Task block."
+    )
+    dispatch.add_argument("--change-dir", required=True, help="OpenSpec change directory containing tasks.md")
+    dispatch.add_argument("--task", required=True, help="Task id from '### Task <id>:'")
+    dispatch.add_argument("--role", required=True, choices=("implementer", "reviewer"))
+    dispatch.add_argument("--manifest", help="snapshot manifest.json; required for --role reviewer")
+    dispatch.add_argument("--out", help="Dispatch file path (default: task scratch or candidate directory)")
+    dispatch.add_argument("--json", action="store_true", help="Print machine-readable result")
+    dispatch.set_defaults(func=dispatch_command)
+
+    record = subparsers.add_parser(
+        "record", help="Apply candidate id, command results, and evidence locations to the Task block."
+    )
+    record.add_argument("--change-dir", required=True, help="OpenSpec change directory containing tasks.md")
+    record.add_argument("--task", required=True, help="Task id from '### Task <id>:'")
+    record.add_argument("--manifest", required=True, help="manifest.json written by snapshot")
+    record.add_argument("--result", help="implementer result JSON (default: task scratch implementer-result.json)")
+    record.add_argument("--json", action="store_true", help="Print machine-readable result")
+    record.set_defaults(func=record_command)
+
     verify = subparsers.add_parser("verify", help="Verify a commit still contains the reviewed candidate payload.")
     verify.add_argument("--manifest", required=True, help="manifest.json written by snapshot")
     verify.add_argument("--commit", default="HEAD", help="Commit to verify (default: HEAD)")
@@ -540,6 +919,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"审查包：{result['review']}")
         print(f"候选文件快照：{result['snapshot']}")
         print(f"manifest：{result['manifest']}")
+    elif args.command == "dispatch":
+        print(f"派发材料：{result['dispatch']}")
+        if "result" in result:
+            print(f"实现结果记录：{result['result']}")
+        if "candidate" in result:
+            print(f"候选：{result['candidate']}")
+    elif args.command == "record":
+        print(
+            f"已回填：{result['tasks_path']}（候选 {result['candidate']}，"
+            f"{result['commands']} 条命令）"
+        )
     else:
         print(
             f"✓ 提交 {result['commit']} 与已复核候选 {result['candidate']} 一致"

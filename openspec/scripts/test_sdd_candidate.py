@@ -42,6 +42,46 @@ def task_document(files: Sequence[str]) -> str:
 """
 
 
+def handoff_task_document(files: Sequence[str]) -> str:
+    file_lines = "\n".join(files)
+    return f"""# fixture
+
+<!-- plan-format: v3 -->
+
+### Task 1.1: 派发与回填案例
+
+**Files:**
+{file_lines}
+- Test: 无
+
+**规范条款：**
+- 不适用（治理任务）
+
+**Interfaces:**
+- Consumes: 无
+- Produces: 无
+
+- [ ] **Step 0: 写前读规**
+- [ ] **Step 1: 实现**
+- [ ] **Step 2: 定向验证**
+  Run: `python -m unittest discover -s tests -p "test_*.py"`
+  Expected: 全部通过
+- [ ] **Step 3: 独立复核**
+- [ ] **Step 4: 提交**
+- **行为证据**：命令 `<cmd>`；退出码 `<0/nonzero>`；证据位置 `<文件:行>`。
+- **规范证据**：
+  - 实现者：`<实现者标识>`
+  - 复核者：`<非实现者标识>`
+  - 复核候选：`tree:<完整sha>`
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §4.2 | 待复核 | 待复核 |
+
+## 验证
+验证：见 acceptance.md
+"""
+
+
 class SddCandidateCase(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory(prefix="sdd-candidate-case-")
@@ -67,6 +107,14 @@ class SddCandidateCase(unittest.TestCase):
                 ]
             ),
         )
+        self.write("openspec/changes/demo/.openspec.yaml", "x-change-type: governance\n")
+        for template in ("implementer-prompt.md", "task-reviewer-prompt.md"):
+            self.write(
+                f".agents/skills/openspec-sdd-enterprise/{template}",
+                (REPO_ROOT / ".agents" / "skills" / "openspec-sdd-enterprise" / template).read_text(
+                    encoding="utf-8"
+                ),
+            )
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "base")
         self.base = self.git("rev-parse", "HEAD").stdout.strip()
@@ -328,6 +376,309 @@ class SddCandidateCase(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("夹带", result.stderr)
         self.assertIn("other/keep.txt", result.stderr)
+
+    def test_dispatch_implementer_uses_exact_task_block_without_trailing_sections(self) -> None:
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            handoff_task_document(["- Modify: `src/a.txt`"]),
+        )
+        result = self.run_tool(
+            "dispatch",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--role",
+            "implementer",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        dispatch = Path(data["dispatch"]).read_text(encoding="utf-8")
+        self.assertIn("### Task 1.1: 派发与回填案例", dispatch)
+        self.assertIn('Run: `python -m unittest discover -s tests -p "test_*.py"`', dispatch)
+        self.assertIn("Expected: 全部通过", dispatch)
+        self.assertIn("**Step 3: 独立复核**", dispatch)
+        self.assertIn("**Step 4: 提交**", dispatch)
+        self.assertNotIn("## 验证", dispatch)
+        self.assertNotIn("{{", dispatch)
+        self.assertIn(str(self.repo), dispatch)
+        self.assertIn("目标阶段：`治理`", dispatch)
+        result_data = json.loads(Path(data["result"]).read_text(encoding="utf-8"))
+        self.assertEqual(result_data["task"], "1.1")
+        self.assertEqual(
+            result_data["commands"][0]["command"],
+            'python -m unittest discover -s tests -p "test_*.py"',
+        )
+        self.assertIsNone(result_data["commands"][0]["exit_code"])
+        self.assertEqual(result_data["commands"][0]["evidence"], [])
+
+    def test_dispatch_reviewer_requires_manifest_and_renders_candidate_paths(self) -> None:
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            handoff_task_document(["- Modify: `src/a.txt`"]),
+        )
+        snapshot = self.snapshot()
+        missing = self.run_tool(
+            "dispatch",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--role",
+            "reviewer",
+        )
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("--manifest", missing.stderr)
+
+        result = self.run_tool(
+            "dispatch",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--role",
+            "reviewer",
+            "--manifest",
+            snapshot["manifest"],
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        dispatch = Path(data["dispatch"]).read_text(encoding="utf-8")
+        self.assertIn(snapshot["candidate"], dispatch)
+        self.assertIn(snapshot["manifest"], dispatch)
+        self.assertIn(snapshot["review"], dispatch)
+        self.assertIn(snapshot["snapshot"], dispatch)
+        self.assertIn("### Task 1.1: 派发与回填案例", dispatch)
+        self.assertIn("不得改写候选 ID、实现者、命令结果或证据位置", dispatch)
+        self.assertNotIn("{{", dispatch)
+
+    def test_record_fills_candidate_results_and_evidence_but_keeps_review_judgment(self) -> None:
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            handoff_task_document(["- Modify: `src/a.txt`"]),
+        )
+        snapshot = self.snapshot()
+        report = {
+            "task": "1.1",
+            "implementer": "implementer-agent",
+            "commands": [
+                {
+                    "command": 'python -m unittest discover -s tests -p "test_*.py"',
+                    "exit_code": 0,
+                    "evidence": ["tests/test_case.py:12"],
+                }
+            ],
+        }
+        result_file = self.repo / ".superpowers" / "sdd" / "demo" / "task-1.1" / "implementer-result.json"
+        result_file.parent.mkdir(parents=True, exist_ok=True)
+        result_file.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+        before = (self.repo / "openspec/changes/demo/tasks.md").read_text(encoding="utf-8")
+
+        result = self.run_tool(
+            "record",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--manifest",
+            snapshot["manifest"],
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["candidate"], snapshot["candidate"])
+        tasks_after = (self.repo / "openspec/changes/demo/tasks.md").read_text(encoding="utf-8")
+        self.assertIn(f"- 复核候选：`{snapshot['candidate']}`", tasks_after)
+        self.assertIn("- 实现者：`implementer-agent`", tasks_after)
+        self.assertIn(
+            '- **行为证据**：命令 `python -m unittest discover -s tests -p "test_*.py"`；退出码 0；证据位置 `tests/test_case.py:12`。',
+            tasks_after,
+        )
+        self.assertIn("- 复核者：`<非实现者标识>`", tasks_after)
+        self.assertIn("| 项目规范 §4.2 | 待复核 | 待复核 |", tasks_after)
+        self.assertNotIn("exit_code", tasks_after)
+        self.assertNotEqual(before, tasks_after)
+
+        second = self.run_tool(
+            "record",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--manifest",
+            snapshot["manifest"],
+            "--json",
+        )
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(
+            tasks_after,
+            (self.repo / "openspec/changes/demo/tasks.md").read_text(encoding="utf-8"),
+        )
+
+    def test_record_rejects_incomplete_result_without_modifying_tasks(self) -> None:
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            handoff_task_document(["- Modify: `src/a.txt`"]),
+        )
+        snapshot = self.snapshot()
+        before = (self.repo / "openspec/changes/demo/tasks.md").read_bytes()
+        report_file = self.repo / ".superpowers" / "sdd" / "demo" / "task-1.1" / "implementer-result.json"
+        report_file.parent.mkdir(parents=True, exist_ok=True)
+        for bad in (
+            {"task": "wrong", "implementer": "i", "commands": [{"command": "x", "exit_code": 0, "evidence": ["a"]}]},
+            {"task": "1.1", "implementer": "", "commands": [{"command": "x", "exit_code": 0, "evidence": ["a"]}]},
+            {"task": "1.1", "implementer": "i", "commands": [{"command": "x", "exit_code": None, "evidence": ["a"]}]},
+            {"task": "1.1", "implementer": "i", "commands": [{"command": "x", "exit_code": 0, "evidence": []}]},
+            {"task": "1.1", "implementer": "i", "commands": []},
+        ):
+            report_file.write_text(json.dumps(bad), encoding="utf-8")
+            result = self.run_tool(
+                "record",
+                "--change-dir",
+                "openspec/changes/demo",
+                "--task",
+                "1.1",
+                "--manifest",
+                snapshot["manifest"],
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(before, (self.repo / "openspec/changes/demo/tasks.md").read_bytes())
+
+    def test_record_rejects_placeholder_implementer_without_modifying_tasks(self) -> None:
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            handoff_task_document(["- Modify: `src/a.txt`"]),
+        )
+        snapshot = self.snapshot()
+        before = (self.repo / "openspec/changes/demo/tasks.md").read_bytes()
+        report_file = self.repo / ".superpowers" / "sdd" / "demo" / "task-1.1" / "implementer-result.json"
+        report_file.parent.mkdir(parents=True, exist_ok=True)
+        report_file.write_text(
+            json.dumps(
+                {
+                    "task": "1.1",
+                    "implementer": "<实现者标识>",
+                    "commands": [{"command": "x", "exit_code": 0, "evidence": ["a"]}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = self.run_tool(
+            "record",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--manifest",
+            snapshot["manifest"],
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("implementer", result.stderr)
+        self.assertEqual(before, (self.repo / "openspec/changes/demo/tasks.md").read_bytes())
+
+    def test_dispatch_and_record_reject_tampered_manifest_candidate(self) -> None:
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            handoff_task_document(["- Modify: `src/a.txt`"]),
+        )
+        snapshot = self.snapshot()
+        original_path = Path(snapshot["manifest"])
+        original = json.loads(original_path.read_text(encoding="utf-8"))
+        before = (self.repo / "openspec/changes/demo/tasks.md").read_bytes()
+        bad_path = original_path.with_name("tampered-manifest.json")
+        for mutation, message in (
+            ({"tree": "0" * 40, "candidate": "tree:" + "0" * 40}, "候选 tree"),
+            ({"entries": {}}, "entries"),
+        ):
+            manifest = json.loads(json.dumps(original))
+            manifest.update(mutation)
+            bad_path.write_text(json.dumps(manifest), encoding="utf-8")
+            for extra in (
+                ["dispatch", "--role", "reviewer"],
+                ["record"],
+            ):
+                result = self.run_tool(
+                    extra[0],
+                    "--change-dir",
+                    "openspec/changes/demo",
+                    "--task",
+                    "1.1",
+                    "--manifest",
+                    str(bad_path),
+                    *extra[1:],
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(before, (self.repo / "openspec/changes/demo/tasks.md").read_bytes())
+
+    def test_record_preserves_bom_crlf_and_multiple_commands(self) -> None:
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            handoff_task_document(["- Modify: `src/a.txt`"]),
+        )
+        tasks_path = self.repo / "openspec/changes/demo/tasks.md"
+        tasks_text = tasks_path.read_text(encoding="utf-8")
+        tasks_path.write_bytes(
+            b"\xef\xbb\xbf" + tasks_text.replace("\n", "\r\n").encode("utf-8")
+        )
+        snapshot = self.snapshot()
+        report_file = self.repo / ".superpowers" / "sdd" / "demo" / "task-1.1" / "implementer-result.json"
+        report_file.parent.mkdir(parents=True, exist_ok=True)
+        report_file.write_text(
+            json.dumps(
+                {
+                    "task": "1.1",
+                    "implementer": "implementer-agent",
+                    "commands": [
+                        {"command": "check-a", "exit_code": 0, "evidence": ["a.py:1"]},
+                        {"command": "check-b", "exit_code": 2, "evidence": ["b.py:2", "out.txt:3"]},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = self.run_tool(
+            "record",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--manifest",
+            snapshot["manifest"],
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        raw = tasks_path.read_bytes()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b"\r\n", raw)
+        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
+        tasks_after = raw.decode("utf-8-sig")
+        self.assertEqual(tasks_after.count("**行为证据**"), 2)
+        self.assertIn("退出码 2；证据位置 `b.py:2`、`out.txt:3`", tasks_after)
+        self.assertIn(f"- 复核候选：`{snapshot['candidate']}`", tasks_after)
+        self.assertIn("| 项目规范 §4.2 | 待复核 | 待复核 |", tasks_after)
+
+    def test_dispatch_rejects_duplicate_change_type_metadata(self) -> None:
+        self.write(
+            "openspec/changes/demo/tasks.md",
+            handoff_task_document(["- Modify: `src/a.txt`"]),
+        )
+        self.write(
+            "openspec/changes/demo/.openspec.yaml",
+            "x-change-type: governance\nx-change-type: code\n",
+        )
+        result = self.run_tool(
+            "dispatch",
+            "--change-dir",
+            "openspec/changes/demo",
+            "--task",
+            "1.1",
+            "--role",
+            "implementer",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("x-change-type", result.stderr)
 
 
 if __name__ == "__main__":

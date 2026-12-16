@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 工作流自检统一入口：检查规则、Schema 与候选工具本身，不依赖 go.mod 或 Go 工具链。
+# 工作流自检子入口：检查规则、Schema 与候选工具本身，不依赖 go.mod 或 Go 工具链。
+# 供 CI 分项、无 Go 环境或单独排查使用；本地全量由 run-gates.sh 调用，不应先于总入口单独运行。
 #
 # 用法：bash openspec/scripts/run-workflow-gates.sh
 # 可用 PYTHON=/path/to/python3 覆盖 Python 解释器；未指定时依次探测 python3、python，

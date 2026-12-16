@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 业务仓库 Go 门禁：只处理依赖 go.mod 的代码规则与 Go 静态检查。
-# 工作流自检由 run-workflow-gates.sh 独立负责，避免 Go 工具链阻断它。
+# 业务仓库 Go 门禁子入口：只处理依赖 go.mod 的代码规则与 Go 静态检查；本地全量由 run-gates.sh 调用，CI 分项直接调用。
+# 工作流自检由 run-workflow-gates.sh 单独负责；总入口 run-gates.sh 会先执行它，CI 也先运行它再运行本脚本。
 set -euo pipefail
 
 root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)

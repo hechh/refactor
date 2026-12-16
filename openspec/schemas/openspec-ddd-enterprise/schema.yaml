@@ -11,22 +11,23 @@ description: >
 artifacts:
   - id: requirements-baseline
     generates: 01-requirements-baseline.md
-    description: 需求分析基线产物（包含业务规则场景卡 BR-xx、验收标准卡片 AC-xx、状态机及接口/配置/存储数据结构契约）
+    description: 需求分析基线产物（包含业务规则场景卡 BR-xx、业务流程与状态规则、验收标准卡片 AC-xx 及接口/配置/存储数据结构契约）
     template: requirements-baseline.md
     instruction: |
       本制品记录提案引用的需求。Explore 或 Update 按用户本次请求分析、读取、创建、修订或删除本制品；开展需求分析时按实际工作树的 `AGENTS.md` 加载适用规范。Propose 可把已有明确的需求和讨论整理为轻量基线，在同次提案中生成或更新本制品。记录未决事项及其影响，仅暂缓依赖未决事项的工作。
-      完整分析必须包含以下核心章节；轻量分析至少包含第 1、2/3（受影响的 BR/AC 或「无变更」）、4（三类契约影响或「无变更」）、5 节，并使用《轻量需求基线》单页模板。
+      完整分析必须包含以下核心章节；轻量分析至少包含第 1、2（受影响的 BR 或「无变更」）、4（受影响的 AC 或「无变更」）、5（三类契约影响或「无变更」）、6 节，并使用《轻量需求基线》单页模板。
       1. 需求背景、范围与非目标（R-xx）及风险冲突清单（K-xx）。
       2. 业务规则场景卡（BR-01..BR-nn）：明确触发条件、前置状态、裁决规则（允许/拒绝条件及逐条编号的拒绝原因）、状态流转与副作用。
-      3. 验收标准卡片（AC-01..AC-nn）：采用 Given-When-Then 结构，覆盖正常流、边界值、拒绝流与异常恢复，每条 AC 必须绑定对应的 BR-xx 编号；非功能 AC 无对应 BR 时写明「BR：无，依据：…」。写清可用进程内单元测试断言的返回值、错误、状态变化及允许或禁止的副作用。启动或装配失败写被测入口返回的错误、后续启动是否发生、资源是否回滚或清理等可观察结果。AC 不得要求启动服务子进程或断言服务进程退出码。
-      4. 数据结构与契约定义（只定义契约内容与逻辑结构，不写物理目录或代码包路径）：
+      3. 业务流程、状态机与异常处理：按 `BR-xx` / `AC-xx` 编号记录跨参与方的业务时序、状态定义、触发事件、前置条件、合法与非法迁移、终态及异常边界处理。业务时序、状态规则与验收标准只在本制品维护；需要图示时使用 Mermaid（`sequenceDiagram`、`flowchart`、`stateDiagram-v2`），图只表达已确认的业务规则。无对应规则时写明「不适用」及依据，不得为凑图新增规则。
+      4. 验收标准卡片（AC-01..AC-nn）：采用 Given-When-Then 结构，覆盖正常流、边界值、拒绝流与异常恢复，每条 AC 必须绑定对应的 BR-xx 编号；非功能 AC 无对应 BR 时写明「BR：无，依据：…」。写清可用进程内单元测试断言的返回值、错误、状态变化及允许或禁止的副作用。启动或装配失败写被测入口返回的错误、后续启动是否发生、资源是否回滚或清理等可观察结果。AC 不得要求启动服务子进程或断言服务进程退出码。
+      5. 数据结构与契约定义（只定义契约内容与逻辑结构，不写物理目录或代码包路径）：
          - 接口契约：按《项目规范》「契约约定」定义对外接口字段、错误码与校验规则；不写具体文件路径。
          - 业务配置结构：明确新增/变更的配置项分组与字段；不写具体代码包或配置文件的物理落位。
          - 存储数据结构：明确持久化实体及其表或键的结构（载体按项目「契约约定」），包括索引、约束与过期策略；不写迁移文件路径。
-      5. 歧义与未决项声明：存在业务规则歧义或字段缺失时必须显式列出，严禁自行脑补。
+      6. 歧义与未决项声明：存在业务规则歧义或字段缺失时必须显式列出，严禁自行脑补。
       记录运行模式：`run-mode` 取 `production`、`validation` 或 `autonomous`；`validation` 必须填写 `run-authorization`（授权范围与适用的验收确认），`autonomous` 不得用于交付；`ruleset-version` 从 `.agents/rules/VERSION` 读取，运行期间不得修改规则集，确需修改时从受影响的活动重新核对。
       采用 DDD 时，在 `02-ddd-architecture.md` 的 `ddd-scope` 块声明受影响业务模块。DDD 分析仅设计业务模块内部，以模块外的契约和依赖为输入。需求基线记录契约影响，模块外的具体改动由 `design.md` 的放置决议表按《项目规范》单列为「非 DDD 设计」。
-      本制品不定义具体项目目录；`design.md` 按项目规范的放置程序确定实际路径。
+      本制品是业务时序、状态规则和验收标准的唯一来源；`design.md` 按 `R-xx` / `BR-xx` / `AC-xx` 编号引用，不重抄或重绘。本制品不定义具体项目目录；`design.md` 按项目规范的放置程序确定实际路径。
     requires: []
 
   # 02-ddd-architecture.md 是可选设计附件，不列入 artifacts，避免可选分析阻塞 status。
@@ -47,11 +48,11 @@ artifacts:
 
   - id: design
     generates: design.md
-    description: OpenSpec 技术设计文档（整合业务流、契约、放置决议与领域架构设计）
+    description: OpenSpec 技术设计文档（按编号引用需求，补充影响实现的决策、契约、放置决议与领域架构设计）
     template: design.md
     instruction: |
-      在提案阶段，根据 `01-requirements-baseline.md`、本提案采用的 `02-ddd-architecture.md`（如有）与仓库现状生成 `design.md`。可按项目规范读取「契约约定」「顶层骨架」「目录演进规范」「放置程序」作为仓库事实；生成设计制品本身不触发分析、实施、测试或 DDD 规范加载：
-      1. **Business Flows & State Machine**：完整嵌入 `01` 的核心业务时序与状态迁移规则；在 `design.md` 中表达时序、流程与状态时一律用 Mermaid（跨参与方交接用 `sequenceDiagram`、主流程与异常分支用 `flowchart`、状态迁移用 `stateDiagram-v2`），不使用 ASCII 字符画；`01` 无对应规则时不强行补图，图表只表达 `01` 已确认的规则。
+      在提案阶段，根据 `01-requirements-baseline.md`、本提案采用的 `02-ddd-architecture.md`（如有）与仓库现状生成 `design.md`。设计不重复展开 `01` 已确认的业务规则与验收标准；按 `R-xx` / `BR-xx` / `AC-xx` 编号引用相关需求，只补会影响实现的决策、落位与架构约束。可按项目规范读取「契约约定」「顶层骨架」「目录演进规范」「放置程序」作为仓库事实；生成设计制品本身不触发分析、实施、测试或 DDD 规范加载：
+      1. **Requirement References & Implementation Decisions**：业务时序、状态规则和验收标准只在 `01-requirements-baseline.md` 维护。这里按 `R-xx` / `BR-xx` / `AC-xx` 编号引用相关需求，不重抄业务规则、状态迁移、验收场景，也不重绘基线已定义的业务时序或状态机；只记录会影响实现的决策（如职责边界、事务/并发/一致性、失败恢复和实现约束）。没有新增实现决策时写「无新增实现决策」。如实现决策需要图示，使用 Mermaid（跨参与方交接用 `sequenceDiagram`、主流程与异常分支用 `flowchart`、状态迁移用 `stateDiagram-v2`），不使用 ASCII 字符画；图只表达设计决策，不引入 `01` 未确认的业务规则。
       2. **Contracts, Config & Storage**：
          - 接口：按项目规范「契约约定」定义对外接口与错误码；契约源与生成代码位置由放置程序给出。
          - 存储：持久化结构、表或键的结构与索引、迁移计划；迁移位置由放置程序给出。
@@ -75,10 +76,10 @@ artifacts:
     template: tasks.md
     instruction: |
       在提案阶段，基于 `design.md` 与 `01-requirements-baseline.md`（`BR-xx` / `AC-xx`）生成 `tasks.md`。未决事项只影响依赖它的任务。生成执行计划不进入实施阶段，也不执行实施检查；规范条款绑定只读取与任务目标相关的条款用于确定叶子条款编号：
-       - **计划格式（`plan-format: v3`）**：`tasks.md` 即本仓库 SDD 的执行计划，顶部写 `<!-- plan-format: v3 -->`、`<!-- sdd-candidate-format: tree -->` 与执行门禁；变更类型不从 `tasks.md` 读取，只由 `.openspec.yaml` 的 `x-change-type` 声明；不写 writing-plans 的完整头（Goal、Architecture、Tech Stack、Global Constraints 已在 proposal/design）。保留简短导航与 `## Review Focus`（3–5 条测试覆盖不到的风险）；每个任务使用 `### Task <id>: <名称>`，包含 `Files`、叶子条款级 `规范条款`、`Interfaces`、关联 `BR-xx`/`AC-xx`，以及写前读规、实现、定向验证、写后检查/规范复核、逐条规范证据和提交。SDD 的 task-brief 只携带 Task 块，Step 0、Step 3、Step 4 必须自带门禁要求，不能只写在文件顶部。写前读规与写后检查逐任务由执行者本人完成，同一会话前序任务已读、主执行者已读、任务摘要或他人已读不能替代。
+       - **计划格式（`plan-format: v3`）**：`tasks.md` 即本仓库 SDD 的执行计划，顶部写 `<!-- plan-format: v3 -->`、`<!-- sdd-candidate-format: tree -->` 与执行门禁；变更类型不从 `tasks.md` 读取，只由 `.openspec.yaml` 的 `x-change-type` 声明；不写 writing-plans 的完整头（Goal、Architecture、Tech Stack、Global Constraints 已在 proposal/design）。保留简短导航与 `## Review Focus`（3–5 条测试覆盖不到的风险）；每个任务使用 `### Task <id>: <名称>`，包含 `Files`、叶子条款级 `规范条款`、`Interfaces`、关联 `BR-xx`/`AC-xx`，以及写前读规、实现、定向验证、写后检查/规范复核、逐条规范证据和提交。SDD 的 task-brief 只携带 Task 块，Step 0、Step 3、Step 4 必须自带门禁要求，不能只写在文件顶部。写前读规与写后检查逐任务由执行者本人完成，同一会话前序任务已读、主执行者已读、任务摘要或他人已读不能替代。主执行者用 `sdd_candidate.py dispatch` 从任务块生成实现者/审查者派发材料，用 `record` 自动回填候选 ID、命令结果与证据位置；独立复核判断仍逐条手填。
       - **静态绑定与 Step 0 写前读规**：提案阶段按任务目标静态绑定叶子条款编号，只写规则名与编号，不写摘要、不复制正文；可运行 `python openspec/scripts/check-workflow.py --list-clauses` 查询可用条款，不得引用包含编号子条款的分组标题；绑定可读取 `.agents/rules/` 中与任务目标相关的条款，不视为进入实施阶段。代码任务按实际工作树 `AGENTS.md` 的 `IMPLEMENTATION` 白名单读取《项目规范》《代码规范》及命中的补充条款，并读取任务声明的条款原文；实际动作命中声明外条款或补充规范时补入清单并纳入复核。纯治理/文档任务读 `AGENTS.md` 的「其他」阶段，只读被维护的治理文件及关联条款，不加载代码/测试/DDD 正文。主执行者、子 Agent（含审查者）、续跑与返修均由本次执行者本人读规；写入前说明实际工作树、读取路径、影响本任务写法的关键条款及落实方式，不以「已读」代替。读不到规范则停止；遇到适用范围不明、设计或派发与规范冲突、需要例外时，说明条款与影响，只暂停受影响部分并请用户裁决，不自行放宽。
-       - **每任务可执行与硬门禁**：每个任务必须给出一条 `Run:` 可执行命令和对应 `Expected:`，并包含一次 `git commit`。纯脚手架或仅需静态核对的治理/文档任务可用适用的构建、结构或链接检查验证；格式、落位、结构、依赖与 lint 检查须选适用命令并断言其输出或结果，不能只看命令退出码，未配置或未运行的工具不得写成通过。先运行不依赖 Go 的工作流自检 `bash openspec/scripts/run-workflow-gates.sh`（规则检测器自检、`check-workflow.py --self-test`、`openspec schema validate openspec-ddd-enterprise` 与 `test_sdd_candidate.py`），再在含 `go.mod` 的业务仓库运行 `bash openspec/scripts/run-gates.sh` 追加 `openspec/scripts/lint-rules.sh`、`go run ./openspec/scripts/rulecheck`、`go vet ./...`；业务仓库 CI 再运行 Go 测试和构建，并按本次 diff 运行 `openspec/scripts/check_changed_changes.py` 校验改动的活动变更目录。`openspec/scripts/rulecheck` 覆盖跨平台 gofmt 与导出 API 文档注释等可机械判定条款，CI 与提交前门禁必须实际执行。目标路径从 `design.md` 放置决议表与归属裁决表复制。业务模块的写入文件逐个从放置决议表复制。放置决议表中每个计划写入的文件都应分配到至少一个任务的 `Files` 写入条目。纯治理变更可直接列出治理文件路径。生成代码任务前必须确认 `design.md` 已有通过的能力归属判定与独立设计复核；任务写入路径属于 `framework/` 相关角色、共享角色或 `pkg/` 时，规范条款必须绑定《项目规范》中“业务模块优先”和角色边界叶子条款（涉及 `framework/packet` 时还须绑定通用契约准入条款），不得只绑定命名、生成脚本或错误码条款。实现或复核发现设计与规范冲突时必须退回设计，不得以设计已批准、任务已生成或候选与设计一致为由放行。
-       - **Step 3 写后检查、独立复核与 Step 4 提交**：实现者自查实际改动（含未跟踪文件）并运行适用的确定性检查与硬门禁；实现者完成实现与定向验证后停在未提交候选，不得先提交。使用 SDD 时必须加载本地适配 `openspec-sdd-enterprise` 及其派发模板；主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir <changeDir> --task <TaskID>` 生成只含任务 `Files` 的 `tree:<sha>`、审查包和候选文件快照，派发 fresh、非实现者的审查者审查该不可变实际候选，不得使用上游 `review-package BASE HEAD` 的提交区间代替。审查者本人读取适用规范原文，逐条对照任务「规范条款」审查候选，在规范证据表中按每个绑定叶子条款各列一行，填写结论、文件位置或证据；实现者与复核者分别署名且标识不得相同。不符时给出条款、文件位置与偏差，返修后生成新候选并重查受影响的改动；按 SDD 修复循环最多 5 轮，仍不通过则停止并报告，不提交、不勾选，不得以 ruling / parked finding 放行。无独立审查者时规范证据记「未验证」并停止；机械检查或测试通过不能代替独立复核。通用 SDD 的“先提交后审查”顺序不适用；行为与规范结论分开记录，只有复核通过的同一候选才由主执行者执行 Step 4 提交，提交后运行 `python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest <候选目录>/manifest.json --commit HEAD`，非零不得判通过。
+       - **每任务可执行与任务内检查**：每个任务必须给出一条 `Run:` 可执行命令和对应 `Expected:`，并包含一次 `git commit`。`Run:` 只列本任务受影响范围的定向测试或检查，不写全量门禁或全仓测试。纯脚手架或仅需静态核对的治理/文档任务可用适用的构建、结构或链接检查验证；格式、落位、结构、依赖与 lint 检查须针对改动路径或受影响包选适用命令并断言其输出或结果，不能只看命令退出码，未配置、未运行或无法定向的工具不得写成通过，并说明留待全量验收。**不逐任务运行全量门禁**（`bash openspec/scripts/run-gates.sh`、`run-workflow-gates.sh`、`go vet ./...`）或全量测试。本地全量门禁只在批次收敛后的 `VERIFICATION` 运行一次 `bash openspec/scripts/run-gates.sh`：它已包含不依赖 Go 的工作流自检（规则检测器自检、`check-workflow.py --self-test`、`openspec schema validate openspec-ddd-enterprise` 与 `test_sdd_candidate.py`），存在 `go.mod` 时再追加 `openspec/scripts/lint-rules.sh`、`go run ./openspec/scripts/rulecheck`、`go vet ./...`；不得再在其前单独运行 `run-workflow-gates.sh`。业务仓库 CI 按分项运行工作流自检、Go 门禁、全量 Go 测试与构建，并按本次 diff 运行 `openspec/scripts/check_changed_changes.py` 校验改动的活动变更目录。`openspec/scripts/rulecheck` 覆盖跨平台 gofmt 与导出 API 文档注释等可机械判定条款，批次收敛后的验收与 CI 必须实际执行。任务内检查失败阻断该任务候选复核与提交；全量门禁失败阻断验收。目标路径从 `design.md` 放置决议表与归属裁决表复制。业务模块的写入文件逐个从放置决议表复制。放置决议表中每个计划写入的文件都应分配到至少一个任务的 `Files` 写入条目。纯治理变更可直接列出治理文件路径。生成代码任务前必须确认 `design.md` 已有通过的能力归属判定与独立设计复核；任务写入路径属于 `framework/` 相关角色、共享角色或 `pkg/` 时，规范条款必须绑定《项目规范》中“业务模块优先”和角色边界叶子条款（涉及 `framework/packet` 时还须绑定通用契约准入条款），不得只绑定命名、生成脚本或错误码条款。实现或复核发现设计与规范冲突时必须退回设计，不得以设计已批准、任务已生成或候选与设计一致为由放行。
+       - **Step 3 写后检查、独立复核与 Step 4 提交**：实现者自查实际改动（含未跟踪文件），只运行受影响测试、当前变更结构/落位检查与改动路径的适用规则，不逐任务运行全量门禁；实现者完成实现与定向验证后停在未提交候选，不得先提交。使用 SDD 时必须加载本地适配 `openspec-sdd-enterprise` 及其派发模板；主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir <changeDir> --task <TaskID>` 生成只含任务 `Files` 的 `tree:<sha>`、审查包和候选文件快照；随后运行 `python -X utf8 openspec/scripts/sdd_candidate.py record --change-dir <changeDir> --task <TaskID> --manifest <候选目录>/manifest.json`，从 manifest 与 `implementer-result.json` 回填复核候选、实现者和行为证据（不写复核判断），并运行 `sdd_candidate.py dispatch --change-dir <changeDir> --task <TaskID> --role reviewer --manifest <候选目录>/manifest.json` 生成审查者派发材料，再派发 fresh、非实现者的审查者审查该不可变实际候选，不得使用上游 `review-package BASE HEAD` 的提交区间代替。审查者本人读取适用规范原文，逐条对照任务「规范条款」审查候选，在规范证据表中按每个绑定叶子条款各列一行，填写结论、文件位置或证据；实现者与复核者分别署名且标识不得相同。不符时给出条款、文件位置与偏差，返修后生成新候选并重查受影响的改动；按 SDD 修复循环最多 5 轮，仍不通过则停止并报告，不提交、不勾选，不得以 ruling / parked finding 放行。无独立审查者时规范证据记「未验证」并停止；机械检查或测试通过不能代替独立复核。通用 SDD 的“先提交后审查”顺序不适用；行为与规范结论分开记录，只有复核通过的同一候选才由主执行者执行 Step 4 提交，提交后运行 `python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest <候选目录>/manifest.json --commit HEAD`，非零不得判通过。
       - **采用 DDD 的计划（拓扑排序模式 A）**（`design.md` 写 `ddd-status: enabled`）：
         - `Phase 1: Contracts, Config & Migration`（按 `design.md` 放置决议表完成契约源、生成代码、配置与迁移落位）。
         - `Phase 2: Domain Layer`（按放置决议表在领域层实现纯内存模型，覆盖全部 `BR-xx` + 纯内存单测）。
@@ -94,7 +95,7 @@ artifacts:
         - 每个任务项必须标注关联的 `BR-xx` / `AC-xx` 编号及目标文件路径。纯基础设施任务可写「BR：无，依据：…」。不得自行猜测目标路径或复制 Schema 示例路径。
         - 生成计划时写任务的设计约束与必测断言，静态绑定叶子条款编号但不复制规范正文；为每个绑定的叶子条款在规范证据表中预置一行；保留任务模板的读规、独立复核和提交条件，执行时读取原文并按实际动作补入命中条款。
         - 进度和实施阶段的行为/规范证据写入同一变更的任务块，规范证据逐条覆盖绑定条款；SDD 原生 ledger、任务简报、实现者报告与审查包可保存在 `.superpowers/sdd/` 作为执行草稿，不作为 OpenSpec 证据或验收依据。
-         - 交给 Superpowers 或子 Agent 时先加载本地适配 `openspec-sdd-enterprise`，使用其中的本地实现者/审查者提示，传递完整任务块、目标阶段、实际工作树、已确认契约、定向命令及预期结果；任务块包含规范条款与 Step 0 / Step 3 / Step 4 门禁，并明确实现者不得提前提交、不得派生审查者。不复制规范正文，不在派发中另设例外，也不把验收作为实施任务的读规要求。
+         - 交给 Superpowers 或子 Agent 时先加载本地适配 `openspec-sdd-enterprise`，用 `sdd_candidate.py dispatch` 从任务块生成实现者/审查者派发材料（含完整任务块、目标阶段、实际工作树、已确认契约、定向命令、预期结果及候选路径），不手工剪贴；实现者把实际执行结果写入 `implementer-result.json`，主执行者用 `record` 自动回填候选 ID、命令结果和证据位置。生成件包含规范条款与 Step 0 / Step 3 / Step 4 门禁，并明确实现者不得提前提交、不得派生审查者；复核判断仍由独立复核者逐条填写。不复制规范正文，不在派发中另设例外，也不把验收作为实施任务的读规要求。
         - 发现多个问题时在 Superpowers 阶段集中收集并批量修复，严禁改一个问题就触发一次验收。
       - **单一验收证据落点**：
         - `x-change-type: code` 的变更在验收时必须有同目录 `acceptance.md`，`tasks.md` 末尾 `## 验证` 章节只写一行：`验证：见 acceptance.md`。
@@ -108,7 +109,7 @@ apply:
   tracks: tasks.md
   instruction: |
     用户调用 OpenSpec apply 或 Superpowers `subagent-driven-development` 时，直接执行选定的 `tasks.md`。需求和设计制品作为计划的依据，不作为规范的豁免。
-    1. **Step 0 写前读规与派发**：主执行者和每个子 Agent（含审查者、续跑与返修）在实际工作树根本人读 `AGENTS.md`，按变更类型读取适用规范、任务声明条款的原文及命中的补充条款，旧计划不扩大阶段白名单。写入或运行会写文件的生成命令前，说明本次任务的实际工作树、读取路径、关键条款及落实方式，核对文件落位、依赖边界与适用的验证要求。派发传递实际工作目录、目标阶段、完整任务块（含规范条款与 Step 0 / Step 3 / Step 4 门禁）、已确认契约及定向命令与预期结果，并明确实现者不得提前提交；不复制规范正文或另设例外。读不到规范则停止；发现条款适用范围不明、设计或派发与规范冲突、需要例外时，只暂停受影响部分，说明条款与影响并请用户裁决，不自行放宽。规范高于已批准的设计、任务和代码：发现认证、会话等拥有独立业务状态、规则或用例的能力被归入 `framework/` 或共享角色，或 `framework/` 读取、定义业务内部持久化模型时，必须退回设计阶段重新判定和独立复核，不得以设计已批准、任务已生成或候选与设计一致为由放行。
+    1. **Step 0 写前读规与派发**：主执行者和每个子 Agent（含审查者、续跑与返修）在实际工作树根本人读 `AGENTS.md`，按变更类型读取适用规范、任务声明条款的原文及命中的补充条款，旧计划不扩大阶段白名单。写入或运行会写文件的生成命令前，说明本次任务的实际工作树、读取路径、关键条款及落实方式，核对文件落位、依赖边界与适用的验证要求。主执行者用 `sdd_candidate.py dispatch` 从任务块生成并传递实现者派发材料（含实际工作目录、目标阶段、完整任务块、Step 0 / Step 3 / Step 4 门禁、已确认契约、定向命令与预期结果），并明确实现者不得提前提交；不复制规范正文或另设例外。读不到规范则停止；发现条款适用范围不明、设计或派发与规范冲突、需要例外时，只暂停受影响部分，说明条款与影响并请用户裁决，不自行放宽。规范高于已批准的设计、任务和代码：发现认证、会话等拥有独立业务状态、规则或用例的能力被归入 `framework/` 或共享角色，或 `framework/` 读取、定义业务内部持久化模型时，必须退回设计阶段重新判定和独立复核，不得以设计已批准、任务已生成或候选与设计一致为由放行。
     2. **批量收敛与定向自检**：收齐本轮问题，按依赖顺序集中修复，运行适用的定向测试或检查。使用 Superpowers 时，测试步骤按所选工具的实施流程执行。后续用 unit-testing 补测、修测和定向复跑仍在 IMPLEMENTATION，不触发正式验收。
-    3. **Step 3 写后检查、独立复核与 Step 4 提交**：实现者自查实际改动并运行适用的确定性检查与 `bash openspec/scripts/run-gates.sh` 硬门禁，失败即修复重跑；完成实现与定向验证后停在未提交候选，不得先提交。使用 SDD 时必须加载本地适配 `openspec-sdd-enterprise`；主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir <changeDir> --task <TaskID>` 生成 `tree:<sha>`、审查包与候选文件快照，派发 fresh、非实现者的审查者审查该不可变候选（含未跟踪文件），不得用上游提交区间代替。审查者本人读取适用规范原文，逐条对照任务「规范条款」核对候选，在规范证据表中按每个绑定叶子条款列出结论、文件位置与证据；实现者与复核者分别署名且不得相同。不符时指出条款、偏差；返修后生成新候选并复审受影响的改动；最多 5 轮，仍不通过则停止并报告，不提交、不勾选，不得以 ruling / parked finding 放行。行为证据与署名的规范结论仍写入本任务块；SDD 的 ledger、报告和审查包仅作执行草稿；无独立审查者时记「未验证」并停止，测试通过不能替代规范复核。通用 SDD 的“先提交后审查”顺序不适用；只有复核通过的同一候选才由主执行者执行 Step 4 提交，并在提交后运行 `python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest <候选目录>/manifest.json --commit HEAD`，非零不得判通过。
-    4. **显式交接至验收**：批次收敛后明确进入 `VERIFICATION`，按 `AGENTS.md` 路由到验收规范。对同一候选核对规划制品、已确认契约、归属裁决与前置证据，按 `x-change-type` 选择唯一验收证据落点。行为证据记录单元测试断言及其实际结果。测试命令退出码可供核对执行记录，不能代替断言。验收证据不参与规划完成度；验收失败批量退回实施，修复收敛后重新验收。
+    3. **Step 3 写后检查、独立复核与 Step 4 提交**：实现者自查实际改动，只运行受影响测试、当前变更结构/落位检查与改动路径的适用规则（不逐任务运行全量门禁），失败即修复重跑；完成实现与定向验证后停在未提交候选，不得先提交。使用 SDD 时必须加载本地适配 `openspec-sdd-enterprise`；主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir <changeDir> --task <TaskID>` 生成 `tree:<sha>`、审查包与候选文件快照；随后运行 `python -X utf8 openspec/scripts/sdd_candidate.py record --change-dir <changeDir> --task <TaskID> --manifest <候选目录>/manifest.json` 从 manifest 与 `implementer-result.json` 自动回填复核候选、实现者和行为证据（不改复核判断），并运行 `sdd_candidate.py dispatch --change-dir <changeDir> --task <TaskID> --role reviewer --manifest <候选目录>/manifest.json` 生成审查者派发材料；再派发 fresh、非实现者的审查者审查该不可变候选（含未跟踪文件），不得用上游提交区间代替。审查者本人读取适用规范原文，逐条对照任务「规范条款」核对候选，在规范证据表中按每个绑定叶子条款列出结论、文件位置与证据；实现者与复核者分别署名且不得相同。不符时指出条款、偏差；返修后生成新候选并复审受影响的改动；最多 5 轮，仍不通过则停止并报告，不提交、不勾选，不得以 ruling / parked finding 放行。行为证据与署名的规范结论仍写入本任务块；SDD 的 ledger、报告和审查包仅作执行草稿；无独立审查者时记「未验证」并停止，测试通过不能替代规范复核。通用 SDD 的“先提交后审查”顺序不适用；只有复核通过的同一候选才由主执行者执行 Step 4 提交，并在提交后运行 `python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest <候选目录>/manifest.json --commit HEAD`，非零不得判通过。
+    4. **显式交接至验收**：批次收敛后明确进入 `VERIFICATION`，按 `AGENTS.md` 路由到验收规范。对同一候选运行一次本地全量门禁总入口 `bash openspec/scripts/run-gates.sh`（其已包含工作流自检，不再单独前置 `run-workflow-gates.sh`；CI 按分项执行全部检查），再核对规划制品、已确认契约、归属裁决与前置证据，按 `x-change-type` 选择唯一验收证据落点。行为证据记录单元测试断言及其实际结果。测试命令退出码可供核对执行记录，不能代替断言。验收证据不参与规划完成度；验收失败批量退回实施，修复收敛后重新验收。
