@@ -736,25 +736,25 @@
 
 **依赖与前置条件：** 2.1、2.2 就绪；和会话路径协同验证时需 2.4。替身批次可先测，不等待真实飞书。Q-10、Q-11 冻结生产预算与批次租约策略；Q-08 才确认真实可取得证据。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.5 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 按会话索引按员工去重，保留暂拒和待归属重查；一次失败不丢整批。分配并隔离批次预算、观察从事实首次可查到生效的时延；取消和租约接管不丢处理进度，过时证据不覆盖新判定。
   - 用模拟时钟覆盖典型和 500 人、漏送、部分查询失败、重复/超时接管以及资格撤销与普通会话能力的对照；记录进程内调度基线。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(RecheckBatch|RecheckLoop)_' ./internal/module/admin`
   Expected: 断言单员工去重，按首次可查时点计时，确认两类撤权上限、暂拒未出队及取消释放资源。
   Run: `go test -mod=readonly -run '^$' -bench '^Benchmark_RecheckBatch$' -benchmem ./internal/module/admin`
   Expected: 记录含批次与替身的基线，不把它当真实飞书或多实例容量。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/review.go internal/module/admin/review_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.5` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.5` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -763,30 +763,41 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -race -count=10 -run '^Test_(RecheckBatch|RecheckLoop)_' ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.5/test-output.txt：退出码 0；24 个顶层测试 × 10 共 240 顶层 PASS，含子测试 580 PASS，0 FAIL，0 SKIP；CGO_ENABLED=1 且 PATH 含 D:/TDM-GCC-64/bin。`、`internal/module/admin/review_test.go:811 Test_RecheckBatch_DeduplicatesEmployeesAndAppliesEvidence：[BR-07/AC-15] 同一员工双会话仅查询一次；离职推进账号代次并使旧会话 INVALID_CREDENTIAL；在职刷新 LastVerifiedAt。`、`internal/module/admin/review_test.go:895 Test_RecheckBatch_PendingAttributionRemainsReviewableAfterRevoke：[BR-06/BR-07/AC-14/AC-15] 待归属后 SESSION 工作项移除但 PENDING_ATTRIBUTION 保留并再次查询；旧通知解除待归属保留绑定。`、`internal/module/admin/review_test.go:989 Test_RecheckBatch_TemporarilyRejectedEmployeeStaysInReview：[BR-07/AC-16/AC-17] 3 次查询失败暂拒（QUALIFICATION_UNAVAILABLE）不吊销不改代次、工作项保留；恢复后原会话校验通过。`、`internal/module/admin/review_test.go:1054 Test_RecheckBatch_DepartureDeadlineFromFirstVisible：[BR-07/AC-15] 首次可查离职当次即生效，时延为 0（不超过 15 分钟，不按首次查询重新计时）。`、`internal/module/admin/review_test.go:1111 Test_RecheckBatch_SuperAdminRevocationDeadlineKeepsOrdinarySession：[BR-08/AC-20/AC-21] 超管明确撤销 15 分钟内生效、代次+1、移除内置组，账号代次不变、原会话仍有效、普通权限保留。`、`internal/module/admin/review_test.go:1196 Test_RecheckBatch_SuperAdminUnavailableAndRecovery：[BR-08/AC-18/AC-19] 超管暂不可查仅暂停特权并保留绑定/会话/普通权限，重新确认 ELIGIBLE 后原会话恢复。`、`internal/module/admin/review_test.go:1272 Test_RecheckBatch_PartialFailureKeepsOthersAndRetries：[BR-07/AC-15] 单员工失败 3 次后其余在职/离职员工照常生效；失败工作项保留且下批成功重试。`、`internal/module/admin/review_test.go:1348 Test_RecheckBatch_LeaseTakeoverAndStaleEvidence：[BR-07/AC-15] 租约过期后 B 接管生效、A 旧结果不覆盖；依据版本过时返回 Stale 且不覆盖较新判定。`、`internal/module/admin/review_test.go:1455 Test_RecheckBatch_ConcurrentWorkersClaimOnce：[BR-07/AC-15] 两个实例并发时一个认领、一个 Claimed=0；目录总查询 2 次、每员工证据版本只推进一次、无残留租约。`、`internal/module/admin/review_test.go:1517 Test_RecheckBatch_CancellationReleasesLeases：[BR-07/AC-15] 取消返回 context.Canceled、不应用证据、释放租约，后续批次正常处理。`、`internal/module/admin/review_test.go:1577 Test_RecheckBatch_BatchBudgetIsolation：[BR-07/AC-15] 3 名员工 BatchSize=1、Budget=99s 临界最坏队列恰好通过且单次 RecheckBatch 内部连续 3 批；4 名员工最坏 132s 超过 99s 在认领前拒绝且无目录查询、无状态变化、无租约。`、`internal/module/admin/review_test.go:1672 Test_RecheckBatch_500EmployeesWithinRevocationDeadline：[BR-07/AC-15] 500 员工×2 会话按员工去重总查询 500 次；单次 RecheckBatch 内部 5 批共 450s 小于 9 分钟 Budget；50 名离职者在首次可查后 15 分钟内生效。`、`internal/module/admin/review_test.go:1771 Test_RecheckBatch_QueryTimeout：[BR-07/AC-15] 单次查询 30ms 超时（context.DeadlineExceeded）在预算内记 Failed、不计成功、不刷新核验时间并释放租约。`、`internal/module/admin/review_test.go:1809 Test_RecheckBatch_RejectsUnsafeParameters：表驱动覆盖 TenantKey 空/空白、InstanceID 空/空白/控制字符/过长、LeaseDuration 零/负/不长于 BatchTimeout、DueAfter 零/负、PersistenceBudget 零/负、满批最坏耗时超过 batch_timeout、15 分钟窗口超 1 纳秒、ReviewOptions 的 BatchSize/BatchTimeout/QueryTimeout/RetryLimit/RetryInterval/Budget 非法值与重试预算上限，并验证 15 分钟窗口恰好等于上限、满批最坏耗时恰好等于 batch_timeout 的合法临界。`、`internal/module/admin/review_test.go:1920 Test_RecheckBatch_WorkItemSQLitePersistence：进程内 SQLite GORM 往返验证工作项插入、租约更新、清空租约与删除。`、`internal/module/admin/review_test.go:2047 Test_RecheckLoop_RejectsIntervalThatBreaksDeadline：轮询间隔与复核窗口之和超过 15 分钟时拒绝装配。`、`internal/module/admin/review_test.go:2061 Test_RecheckLoop_StartStopCancelsInFlightBatchAndIsIdempotent：停止取消在途协程、Stop 幂等、停止后禁止再 Start。`、`internal/module/admin/review_test.go:2102 Test_RecheckLoop_CancelViaContextStops：Run 的父上下文取消后退出并返回 nil。`、`internal/module/admin/review_test.go:2128 Test_RecheckLoop_DrainsBacklogWithoutWaiting：积压数大于 0 时连续取批，空批后才按注入间隔等待。`、`internal/module/admin/review_test.go:2173 Test_RecheckLoop_SurfacesBatchErrorOnStop：批次级错误与失败次数经 Stop 返回值报告并保留 errors.Is 原因链。`、`internal/module/admin/review_test.go:2216 Test_RecheckLoop_SurfacesItemFailureOnStop：结果中的员工级失败也经 Stop 返回值报告。`、`internal/module/admin/review_test.go:2308 Test_RecheckBatch_RetryWaitUsesInjectedBudget：[BR-07/AC-15] 重试间隔由注入等待消耗、按 RetryLimit 停止并释放租约，失败不刷新核验时间。`、`internal/module/admin/review_test.go:2358 Test_RecheckBatch_500PersonSlowDirectoryRejectsWorstCase：[BR-07/AC-15] 500 人、BatchSize=100、每员工 2s 的满批/整轮最坏耗时超过 15 分钟且超过 Budget 时在认领前拒绝，目录 0 次查询、0 应用、时钟不推进、工作项事务回滚。`、`internal/module/admin/review_test.go:2413 Test_RecheckBatch_HardCutsWhenPersistenceExceedsReserve：[BR-07/AC-15] 写事务钩子模拟锁等待/落库越过 PersistenceBudget 后硬截断：首名 Applied，后续 Skipped 且 BudgetExhausted=true，返回 errReviewBudgetExhausted，后续员工核验时间/证据版本不变，无残留租约。`。
+- **行为证据**：命令 `go test -mod=readonly -run '^$' -bench '^Benchmark_RecheckBatch$' -benchmem ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.5/benchmark-output.txt：退出码 0；Benchmark_RecheckBatch-28 14 次，118968421 ns/op，56382577 B/op，93804 allocs/op，28 cpus/gomaxprocs，CPU Intel(R) Core(TM) i7-14700F，go1.27.4 windows/amd64。`、`internal/module/admin/review_test.go:2258 Benchmark_RecheckBatch：预热后 ResetTimer、ReportAllocs、GOMAXPROCS/NumCPU 指标；200 名员工各 2 条会话，进程内事务替身与合成通讯录替身返回空证据以保持稳定无副作用；仅记录进程内调度基线，不外推真实飞书或多实例容量。`、`.superpowers/sdd/gin-admin-backend/task-2.5/environment.txt：Windows 11 家庭版 22631、go1.27.4、CGO_ENABLED=1 与 D:/TDM-GCC-64/bin（TDM gcc 10.3.0）、i7-14700F、28 逻辑处理器、68,553,486,336 bytes 内存；HypervisorPresent=True、Manufacturer=edianyun；无容器环境变量/容器标记、未发现运行中 dockerd/docker；是否共享机器/宿主机无法从 guest 证实，未验证。`。
+- **行为证据**：命令 `go test -mod=readonly -count=1 ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.5/package-test-output.txt：ok platform-admin/internal/module/admin 1.640s。`。
+- **行为证据**：命令 `go vet ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.5/vet-output.txt：文件已生成、长度 0（无输出），退出码 0。`。
+- **行为证据**：命令 `gofmt -l internal/module/admin/review.go internal/module/admin/review_test.go`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.5/gofmt-output.txt：文件已生成、长度 0（空输出），两个手写 Go 文件均无列出路径。`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.5/rulecheck-output.txt：rulecheck: 通过。`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.5/workflow-check.txt：Workflow structure check: OK（Implementation anchors not checked，不构成验收或独立复核）；使用捆绑 Python C:/Users/EDY/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe 运行。`。
+- **行为证据**：命令 `openspec status --change gin-admin-backend --json`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.5/openspec-status.json：changeRoot=E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend，与派发资料一致。`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend --task 2.5 --base 5abf27244a1973564d4c8a90dbff4811d2808023 --id-only`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.5/snapshot-before.txt 与 snapshot-after.txt：两次均输出 tree:57658cda128319742546c7d50e9c25f281399d96。`。
+- **行为证据**：命令 `git status --short --untracked-files=all`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.5/git-status.txt：M openspec/changes/gin-admin-backend/tasks.md（主执行者上一轮 prepare-review 的旧候选证据回填，本实现者未触碰）与 ?? internal/module/admin/review.go、?? internal/module/admin/review_test.go；本实现者未暂存、未提交、未勾选，未改其他任务文件。`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-2-5`
+  - 复核者：`review-2-5`
+  - 复核候选：`tree:57658cda128319742546c7d50e9c25f281399d96`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.3 | 待复核 | - |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.4.8 | 待复核 | - |
-  | 项目规范 §3.4.9 | 待复核 | - |
-  | 代码规范 §6.6.4 | 待复核 | - |
-  | 代码规范 §8.1.3 | 待复核 | - |
-  | 代码规范 §9.1.1 | 待复核 | - |
-  | 代码规范 §9.1.3 | 待复核 | - |
-  | 代码规范 §9.2.3 | 待复核 | - |
-  | 测试规范 §4.2.1 | 待复核 | - |
-  | 测试规范 §4.2.4 | 待复核 | - |
-  | 测试规范 §4.2.5 | 待复核 | - |
-  | 测试规范 §4.3 | 待复核 | - |
-  | 测试规范 §5.1 | 待复核 | - |
-  | 测试规范 §5.2 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.3 | 通过 | `review.go:1316-1352,1441-1504,1536-1539` ReviewLoop 实现 Start/Stop 契约及编译期断言；仅 Start 启动受 cancel 控制协程，无 init/全局注册 |
+  | 项目规范 §1.4 | 通过 | `review.go:210-218,1222-1291` IReviewWorkStore 与模块内 gorm 原语只用 admin_review_work_items/pb 且参数化；仅测试替身，无跨模块/框架依赖 |
+  | 项目规范 §3.4.8 | 通过 | 仅同包 review.go/review_test.go；复核调度与工作项原语均在 admin，按职责分文件，不访问其他模块表或私有实现 |
+  | 项目规范 §3.4.9 | 通过 | `review.go:1-6,230-258,969-1034` 持续复核/时限/租约归 admin，复用模块资格合并与权威事务 |
+  | 代码规范 §6.6.4 | 通过 | `review.go:346-407,1411-1426,1483-1495` 批次/清理/条目错误经返回值/errors.Join/Stop 返回，保留 `%w`；协程 recover 写 terminalErr（`:1354-1398`） |
+  | 代码规范 §8.1.3 | 通过 | `review.go:346,646,705,746` 等 I/O 入口 ctx 首参；context 不入结构体；Apply/收尾派生带期限 ctx（`:596-628`） |
+  | 代码规范 §9.1.1 | 通过 | `review.go:1332-1352` 唯一后台协程由 Stop cancel 控制，run 循环查 ctx（`:1354-1380`），Run 父 ctx（`:1497-1504`）；用例 `review_test.go:2061-2126` |
+  | 代码规范 §9.1.3 | 通过 | `review.go:1354-1361` run 入口 defer recover，ERROR 日志+debug.Stack，并写 terminalErr |
+  | 代码规范 §9.2.3 | 通过 | done 由发送方 defer close（`:1355`），Stop select done/ctx（`:1463-1474`），reviewWait select ctx/timer（`:1429-1438`）；测试通道单次 close/Once/屏障 |
+  | 测试规范 §4.2.1 | 通过 | `review_test.go:1348-1493,1455-1515,1517-1573,2047-2126` goroutine+通道屏障/sync.Once 制造接管、并发认领、取消；无 Sleep 猜时序 |
+  | 测试规范 §4.2.4 | 通过 | `review_test.go:1517-1573,1771-1806,2061-2126` 断言 context.Canceled/DeadlineExceeded、不应用证据、释放租约、协程退出 |
+  | 测试规范 §4.2.5 | 通过 | 独立复跑 `-race -count=10` 退出 0；24 顶层×10=240 PASS、580 子 PASS、0 FAIL/SKIP；全包测试通过 |
+  | 测试规范 §4.3 | 通过 | `review_test.go:2258-2305` b.N/预热/ResetTimer/ReportAllocs/GOMAXPROCS；benchmark 与 environment.txt 含 CPU/内存/容器及共享宿主机未验证记录 |
+  | 测试规范 §5.1 | 通过 | 31 项表驱动（`:1809-1917`）覆盖非法参数与合法临界；`:2358-2409` 500 人 2s 慢目录拒绝、`:2413-2468` 持久化越界硬截断、`:1577-1669` 总预算临界/拒绝；暂拒/待归属/部分失败/撤销恢复保留 |
+  | 测试规范 §5.2 | 通过 | 只替换 reviewTestDirectory、时钟、事务替身与注入等待（`review_test.go:148-481,564-611`）；无真实 DB/Redis/HTTP，SQLite 为进程内往返 |
+  | 测试规范 §5.3 | 通过 | 断言具体错误码/状态/代次/LastVerifiedAt/租约计数（`:1551-1572,1654-1667,2392-2408,2444-2465`）；拒绝无副作用；t.Helper 与 got/want helper |
+
+- **复核结论**：`review-2-5` 第 1 轮复审通过；总预算/逐员工硬截止、500 人慢目录、环境证据与覆盖缺口均闭环；真实 MySQL/多实例/飞书及 Q-10 参数仍属未验证边界。
 
 ### Task 2.6: 计算有效权限并划定操作范围
 
