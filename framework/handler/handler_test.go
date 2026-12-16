@@ -931,6 +931,134 @@ func Test_Register_PanicRecovery(t *testing.T) {
 	})
 }
 
+// panicTakeoverWriter 是测试中的缓冲响应写入器替身，用于验证 RespondPanic 的 panic 接管契约。
+type panicTakeoverWriter struct {
+	gin.ResponseWriter
+	status         int
+	body           []byte
+	committed      bool
+	takeoverCalls  int
+	takeoverResult bool
+}
+
+var _ gin.ResponseWriter = (*panicTakeoverWriter)(nil)
+var _ IPanicResponseTakeover = (*panicTakeoverWriter)(nil)
+
+// newPanicTakeoverWriter 在给定底层 Gin ResponseWriter 上构造缓冲替身。
+func newPanicTakeoverWriter(base gin.ResponseWriter) *panicTakeoverWriter {
+	return &panicTakeoverWriter{ResponseWriter: base, status: http.StatusOK}
+}
+
+// Written 按标准语义报告正文是否已写入（包括仅写入私有缓冲）。
+func (w *panicTakeoverWriter) Written() bool { return w.committed || len(w.body) > 0 }
+
+// Write 把响应体写入私有缓冲；已提交后拒绝再写。
+func (w *panicTakeoverWriter) Write(p []byte) (int, error) {
+	if w.committed {
+		return 0, io.ErrClosedPipe
+	}
+	w.body = append(w.body, p...)
+	return len(p), nil
+}
+
+// WriteHeader 仅在尚未写正文时记录状态。
+func (w *panicTakeoverWriter) WriteHeader(code int) {
+	if code <= 0 || w.Written() {
+		return
+	}
+	w.status = code
+}
+
+// WriteHeaderNow 保持缓冲，不提前对外提交。
+func (w *panicTakeoverWriter) WriteHeaderNow() {}
+
+// WriteString 以缓冲方式写入字符串。
+func (w *panicTakeoverWriter) WriteString(s string) (int, error) {
+	return w.Write([]byte(s))
+}
+
+// Status 返回当前缓冲状态码。
+func (w *panicTakeoverWriter) Status() int { return w.status }
+
+// Size 返回当前缓冲字节数。
+func (w *panicTakeoverWriter) Size() int { return len(w.body) }
+
+// Flush 保持缓冲，不提前对外提交。
+func (w *panicTakeoverWriter) Flush() {}
+
+// TakeOverPanic 在尚未提交时丢弃旧缓冲并返回 true；已提交时返回 false 且不改写。
+func (w *panicTakeoverWriter) TakeOverPanic() bool {
+	w.takeoverCalls++
+	if w.committed {
+		w.takeoverResult = false
+		return false
+	}
+	w.body = nil
+	w.status = http.StatusOK
+	w.takeoverResult = true
+	return true
+}
+
+// Test_ErrorResponder_PanicResponseTakeover 验证 RespondPanic 在 Written 检查前通过最小接口接管未提交缓冲。
+func Test_ErrorResponder_PanicResponseTakeover(t *testing.T) {
+	t.Run("[BR-22/AC-59] 缓冲已写未提交时接口接管并写 INTERNAL", func(t *testing.T) {
+		captureLogger(t)
+		responder := newTestResponder(t, nil)
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/panic", nil)
+		writer := newPanicTakeoverWriter(c.Writer)
+		c.Writer = writer
+		if _, err := writer.Write([]byte(`{"code":0,"data":"old-buffer"}`)); err != nil {
+			t.Fatalf("写入旧缓冲失败: got err=%v, want err=nil", err)
+		}
+		responder.RespondPanic(c, "SECRET-PANIC-VALUE")
+		if writer.takeoverCalls != 1 || !writer.takeoverResult {
+			t.Fatalf("接口接管结果: got calls=%d result=%v, want calls=1 result=true",
+				writer.takeoverCalls, writer.takeoverResult)
+		}
+		if writer.status != http.StatusInternalServerError {
+			t.Fatalf("接管后状态码: got=%d want=%d", writer.status, http.StatusInternalServerError)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(writer.body, &payload); err != nil {
+			t.Fatalf("接管后响应不是 JSON 框架信封: got err=%v body=%q, want JSON object", err, writer.body)
+		}
+		if payload["code"] != float64(int32(packet.ErrorCode_INTERNAL)) {
+			t.Fatalf("接管后错误码: got=%v want=%d", payload["code"], int32(packet.ErrorCode_INTERNAL))
+		}
+		if payload["msg"] != _INTERNAL_PUBLIC_MESSAGE {
+			t.Fatalf("接管后公开消息: got=%v want=%q", payload["msg"], _INTERNAL_PUBLIC_MESSAGE)
+		}
+		bodyText := string(writer.body)
+		if strings.Contains(bodyText, "old-buffer") || strings.Contains(bodyText, "SECRET-PANIC-VALUE") {
+			t.Fatalf("接管后响应泄露旧缓冲或 panic 文本: got=%q want 不包含两者", bodyText)
+		}
+	})
+
+	t.Run("[BR-22/AC-59] 已对外提交时接管返回 false 且不重写", func(t *testing.T) {
+		captureLogger(t)
+		responder := newTestResponder(t, nil)
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/panic", nil)
+		writer := newPanicTakeoverWriter(c.Writer)
+		writer.committed = true
+		writer.status = http.StatusAccepted
+		writer.body = []byte(`{"code":0,"data":"committed"}`)
+		c.Writer = writer
+		responder.RespondPanic(c, "SECRET-PANIC-VALUE")
+		if writer.takeoverCalls != 1 || writer.takeoverResult {
+			t.Fatalf("已提交接口接管结果: got calls=%d result=%v, want calls=1 result=false",
+				writer.takeoverCalls, writer.takeoverResult)
+		}
+		if writer.status != http.StatusAccepted || string(writer.body) != `{"code":0,"data":"committed"}` {
+			t.Fatalf("已提交响应被改写: got status=%d body=%q, want status=%d body=%q",
+				writer.status, writer.body, http.StatusAccepted, `{"code":0,"data":"committed"}`)
+		}
+	})
+}
+
 // Test_ErrorResponder_BusinessErrorMapping 验证数据驱动业务码映射、公开文案和 UNKNOWN 兜底。
 func Test_ErrorResponder_BusinessErrorMapping(t *testing.T) {
 	responder := newTestResponder(t, map[int32]PublicError{

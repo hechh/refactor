@@ -43,6 +43,14 @@ type ICodedError interface {
 	GetCode() int32
 }
 
+// IPanicResponseTakeover 是缓冲响应写入器向统一 panic 响应让出尚未对外提交内容的最小接管契约。
+// 实现必须在尚未真正对外提交时丢弃旧缓冲并恢复可写状态，使 RespondPanic 可写出统一 INTERNAL 错误；
+// 已提交时必须保持原响应并返回 false。本包不依赖任何具体响应包装器实现。
+type IPanicResponseTakeover interface {
+	// TakeOverPanic 在尚未对外提交时接管已缓冲响应并返回 true；已提交时返回 false 且不改写。
+	TakeOverPanic() bool
+}
+
 // PublicError 描述业务错误码对外的可公开结果，由组合根按契约冻结结果注入。
 type PublicError struct {
 	HTTPStatus int    // 对外的 HTTP 状态码；0 表示沿用成功状态 200。
@@ -181,6 +189,9 @@ func (r *ErrorResponder) RespondPanic(c *gin.Context, recovered any) {
 		"panic_type", fmt.Sprintf("%T", recovered),
 		"stack", string(debug.Stack()),
 	)
+	if takeover, ok := c.Writer.(IPanicResponseTakeover); ok {
+		takeover.TakeOverPanic()
+	}
 	r.RespondFrameworkError(
 		c,
 		packet.ErrorCode_INTERNAL,

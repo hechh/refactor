@@ -1161,8 +1161,9 @@
 
 **Files:**
 - Create: `framework/middleware/pipeline.go`、`framework/middleware/security.go`
-- Test: `framework/middleware/pipeline_test.go`、`framework/middleware/security_test.go`
-- 路径来源：`design.md` §3.3 放置决议第 158、159、160、161 行。
+- Modify: `framework/handler/response.go`（仅增加缓冲响应器的 panic 接管契约）
+- Test: `framework/middleware/pipeline_test.go`、`framework/middleware/security_test.go`、`framework/handler/handler_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 158、159、160、161 行，以及第 156、157 行。
 
 **规范条款：**
 - 项目规范 §1.2
@@ -1194,62 +1195,82 @@
 
 **依赖与前置条件：** 3.2 可用。通用编排及失败边界可用假的已验证视图、时钟和 Nonce 屏障。Q-09/Q-10 未确认时不冻结签名字段、线格式和部署参数；Q-11 未确认时不使用真实切换成功作为测试前提。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+**边界调整记录：** 实施中独立复核发现 `handler.Register` 的内部 panic 恢复先于中间件外层恢复，必须有一个最小的跨层接管接口使统一错误响应能够在尚未真正对外提交时替换缓冲。Task 3.3 因此允许修改 `framework/handler/response.go` 及 `framework/handler/handler_test.go`，仅限该 panic 错误接管契约和回归测试，不改变 3.2 的普通成功/失败响应语义。
+
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.3 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 编排标识、结构化脱敏日志、恢复、限流、预解密报文上限、验签、防重放和解密。Nonce 作用域与占用证据必须绑定验证过的写端代次；占用/过期原子，错误及未知状态不继续调用。使用标准库实现所需密码原语的调用，不新增密码库或业务 DTO。
   - 每条 BFF 路由先取入站栅栏，再对指定会话入口提取 Bearer；不从 Cookie 取身份。未提交异常由统一响应器接管，正常和失败都须有界保护并绑定请求；缺可信上下文不可产生误判为可信业务结果的正文，已提交不重复写。
   - 在依赖替身中覆盖限流和过大输入无处理、保护范围被篡改、不同时钟和同 Nonce 竞用、响应只适配原请求、独立密钥轮换以及敏感内容不出现在日志。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(BuildPipeline|VerifyRequest|ClaimNonce|ProtectResponse|Recover)_' ./framework/middleware`
   Expected: 未可信、过期/重放、超限或限流不触发任何业务，原请求绑定和拒绝副作用可见；恢复单次写入，日志只含可公开上下文。
   Run: `go test -mod=readonly -run '^$' -bench '^Benchmark_ProtectResponse$' -benchmem ./framework/middleware`
   Expected: 记录有界保护通道的内存基线，真实容量仍由 Q-10/工程验证决定。
+  Run: `go test -v -count=1 -run '^Test_(Register|ErrorResponder)_' ./framework/handler`
+  Expected: handler 的既有成功、错误与 panic 行为保持且缓冲 panic 通过最小接管契约得到统一 INTERNAL 响应，不破坏已提交不重写。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
-  - 手写及已生成 Go 范围：`gofmt -l framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.3` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 手写及已生成 Go 范围：`gofmt -l framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go framework/handler/response.go framework/handler/handler_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.3` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
   git add --intent-to-add -- framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go openspec/changes/gin-admin-backend
-  git commit --only -m "feat: 编排 BFF 传输安全、容量限制和请求身份接力" -- framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 编排 BFF 传输安全、容量限制和请求身份接力" -- framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go framework/handler/response.go framework/handler/handler_test.go openspec/changes/gin-admin-backend
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -race -count=10 -run '^Test_(BuildPipeline|VerifyRequest|ClaimNonce|ProtectResponse|Recover)_' ./framework/middleware`；退出码 2；证据位置 `按 Step 2 原样在最终候选 tree:a34a2f443de57bffa2aaf40deb6a953dd9b9f78b 上执行；Go 1.27.4 windows/amd64；默认 go env CGO_ENABLED=0；stderr 为 go: -race requires cgo; enable cgo by setting CGO_ENABLED=1；测试用例未执行`。
+- **行为证据**：命令 `$env:CGO_ENABLED='1'; go test -v -mod=readonly -race -count=10 -run '^Test_(BuildPipeline|VerifyRequest|ClaimNonce|ProtectResponse|Recover)_' ./framework/middleware`；退出码 1；证据位置 `同一最终候选上诊断复跑；build failed，stderr 为 cgo: C compiler "gcc" not found: exec: "gcc": executable file not found in %PATH%；gcc/cc/clang/zig 缺失，Windows 原生竞态检查未验证`。
+- **行为证据**：命令 `wsl -d Ubuntu -- bash -lc "cd /mnt/e/project/src/refactor-gin-admin-backend && go test -v -mod=readonly -race -count=10 -run '^Test_(BuildPipeline|VerifyRequest|ClaimNonce|ProtectResponse|Recover)_' ./framework/middleware"`；退出码 0；证据位置 `同一最终候选 tree:a34a2f443de57bffa2aaf40deb6a953dd9b9f78b；WSL Ubuntu Go 1.26.8 linux/amd64，CGO_ENABLED=1，gcc 就绪`、`退出 0；22 个顶层测试各运行 10 次共 220 个顶层 PASS，含子测试共 1600 个 PASS，0 FAIL，0 SKIP，0 WARNING: DATA RACE；日志 /tmp/gin-admin-task-3.3-r3-final-race.log`。
+- **行为证据**：命令 `go test -v -mod=readonly -count=10 -run '^Test_(BuildPipeline|VerifyRequest|ClaimNonce|ProtectResponse|Recover)_' ./framework/middleware`；退出码 0；证据位置 `最终候选上非竞态重复验证通过；22 个顶层测试各 10 次共 220 个顶层 PASS，含子测试共 1600 个 PASS，0 FAIL，0 SKIP；日志 %TEMP%/gin-admin-task-3.3-r3-final-norace.log`、`framework/middleware/pipeline_test.go:32 Test_BuildPipeline_RejectsInvalidOptions：[BR-20/AC-54] 时钟/响应器/限流器/容量/作用域/时间窗/Nonce 保留期/密钥环/各注入接口缺失均被 UNKNOWN 诊断拒绝；密钥环标识、重复、活跃密钥与长度校验`、`framework/middleware/pipeline_test.go:125 Test_BuildPipeline_GeneralMiddleware：[BR-22/AC-59] 通用链请求标识与脱敏访问日志；[BR-22/AC-58] 限流拒绝和限流器错误不调用业务、通用链按注入上限截断过大请求体；[BR-22/AC-59] 未提交 panic 由统一响应器接管且日志不含 panic 文本`、`framework/middleware/pipeline_test.go:272 Test_Recover_UncommittedAndCommitted：[BR-22/AC-59] 未提交异常经统一响应器写 INTERNAL 错误；已提交真实 writer 响应不重复写信封，日志仅含链路标识、panic 类型与堆栈`、`framework/middleware/pipeline_test.go:334 Test_BuildPipeline_SignatureClockAndTamperRejectBeforeBusiness：[BR-20/AC-54] 签名、请求体、查询、授权、用途、作用域篡改与过期/未来时间窗均在业务、占用、安全门、认证之前被拒`、`framework/middleware/pipeline_test.go:457 Test_BuildPipeline_SecurityGateFailuresStopBeforeBusiness：[BR-19/AC-50] 屏障错误、缺写端代次回执、入站安全门错误、nil/typed-nil 栅栏均返回 503 且不调用业务或认证；[BR-20/AC-54] 解码失败不占用 Nonce`、`framework/middleware/pipeline_test.go:559 Test_BuildPipeline_DecryptFailureStopsBeforeBusiness：签名通过且安全门通过后密文损坏仍被拒，不调用认证或业务`、`framework/middleware/pipeline_test.go:588 Test_BuildPipeline_SessionRequiresHeaderBearer：[BR-09/AC-53] Cookie 不认证、非 Bearer 不认证、认证器错误/空身份拒绝且响应受保护；认证通过写身份且安全门先于认证；非会话入口不提取 Bearer`、`framework/middleware/pipeline_test.go:800 Test_BuildPipeline_SessionRelaysIdentityFenceAndVerifiedView：[BR-22/AC-57] handler.Register 从已验视图绑定 POST 体和 GET 查询，GET 不读携带的请求体，身份与栅栏经上下文转交`、`framework/middleware/pipeline_test.go:948 Test_BuildPipeline_NonceReplayConcurrentOnlyOneBusiness：两个同 Nonce 并发签名请求经屏障同步后仅一个进入业务，安全门只调用一次`、`framework/middleware/pipeline_test.go:1017 Test_BuildPipeline_ResponseProtectedBoundAndFailuresProtected：[BR-20/AC-55] 成功响应只适配原请求；[BR-22/AC-59] 失败响应同样受保护并绑定原请求`、`framework/middleware/pipeline_test.go:1156 Test_BuildPipeline_OversizeRequestResponseAndRateLimit：[BR-22/AC-58] 限流、请求超限在解码/占用之前拒绝且无业务副作用，响应超限不泄露明文并返回受保护错误；[BR-22/AC-59] 编码失败丢弃明文只写脱敏框架错误`、`framework/middleware/pipeline_test.go:1275 Test_BuildPipeline_RecoveryLoggingAndNoSecrets：[BR-22/AC-59] 未提交 panic 受协议保护；缓冲已写但未对外提交时 panic 由受保护 INTERNAL 错误接管且不泄漏旧缓冲；handler.Register 未提交 panic 同样 INTERNAL；已对外层 writer 提交后 panic 不重复写；日志关联 trace_id 且不含凭证、Cookie、请求/响应敏感内容`、`framework/middleware/pipeline_test.go:1499 Test_BuildPipeline_KeyRotationAcceptance：轮换重叠期旧签名/加密密钥请求被接纳，响应使用当前活跃密钥`、`framework/middleware/pipeline_test.go:1537 Test_BuildPipeline_SessionWithoutIngressFailsClosed：缺少 Ingress 可信上下文时 Session 拒绝且不调用认证或业务`、`framework/middleware/security_test.go:819 Test_VerifyRequest_AcceptsValidRequestAndCoversAllFields：签名范围覆盖方法/路径/路径参数/查询/Authorization/用途/时间/Nonce/作用域/请求体，摘要稳定；旧签名密钥在重叠期可用`、`framework/middleware/security_test.go:875 Test_VerifyRequest_RejectsTamperingTimeWindowAndInvalidScope：覆盖字段篡改、时间窗恰边界与越界、作用域、密钥标识、空规范与规范化失败均拒绝`、`framework/middleware/security_test.go:1107 Test_ClaimNonce_AtomicallyBindsScopeWriterGenerationAndReceipt：占用回执作用域/Nonce/写端代次/证据/到期校验，屏障错误、残缺回执、重复 Nonce 拒绝，8 路并发仅 1 个成功，不同作用域同 Nonce 不互占，注入时钟驱动到期`、`framework/middleware/security_test.go:1307 Test_ProtectResponse_RoundTripsOriginalRequestBinding：[BR-20/AC-55] 合法响应验证、密文不含明文、方法/路径/作用域/Nonce/请求摘要不同的原请求均拒绝`、`framework/middleware/security_test.go:1369 Test_ProtectResponse_RejectsTamperedExpiredAndMalformedResponses：[BR-20/AC-55] 签名/密文/nonce/密钥标识/状态/时间篡改、缺体、非法状态、错误密钥签名、密文损坏与响应越窗均拒绝`、`framework/middleware/security_test.go:1521 Test_ProtectResponse_EnforcesLimitAndSupportsIndependentKeyRotation：[BR-22/AC-58] 响应明文上限精确边界；[BR-20/AC-54] 签名与加密密钥独立轮换，旧密钥响应仍可验证，新响应用当前活跃密钥`、`framework/middleware/security_test.go:1600 Test_ProtectResponse_ResponseFromTamperedRequestIsRejectedByBinding：不同原请求绑定不可接纳该响应`、`修复轮 2 回归：pipeline_test.go:800 业务自定义成功响应不被默认信封覆盖；pipeline_test.go:1088 Test_BuildPipeline_ResponseStatusSemantics 三例覆盖后置同状态 200、正文已写后状态变更被忽略、写正文前重复状态取最后值；pipeline_test.go:1275 覆盖缓冲已写但未提交 panic 的受保护 INTERNAL 接管、handler.Register 未提交 panic、已对外提交后不重写；失败信息补齐 got/want`、`修复轮 3：pipeline_test.go:1275 新增 handler.Register 内 c.String 后 panic 的受保护 INTERNAL 回归（旧正文与 panic 文本不泄漏），保留未写正文 panic、已对外层 writer 提交后不重写、业务自行写成功响应、普通成功与普通错误路径；全部 Fatalf 失败信息已补 got/want 与输入上下文`。
+- **行为证据**：命令 `go test -mod=readonly -run '^$' -bench '^Benchmark_ProtectResponse$' -benchmem ./framework/middleware`；退出码 0；证据位置 `framework/middleware/security_test.go:1617 Benchmark_ProtectResponse：进程内使用固定 binding 与 1024B 明文，预热一次后 b.ReportAllocs/ResetTimer，循环 b.N 并保留最后一次 ProtectedResponse，覆盖 AES-256-GCM 封装与签名`、`最终候选 Windows Go 1.27.4 windows/amd64，Intel(R) Core(TM) i7-14700F，GOMAXPROCS 28（输出后缀 -28）：322434 次，3679 ns/op，5182 B/op，16 allocs/op；仅为进程内观测，不外推生产容量，真实容量仍由 Q-10/工程验证决定`、`环境：Microsoft Windows 11 家庭版 10.0.22631；Win32_ComputerSystem Manufacturer=edianyun、HypervisorPresent=True，约 64GB 内存；未检测到容器标记；非管理员会话无法枚举其它登录会话，共享机器状况未验证，不声明独占`。
+- **行为证据**：命令 `go test -v -count=1 -run '^Test_(Register|ErrorResponder)_' ./framework/handler`；退出码 0；证据位置 `最终候选上退出 0；11 个顶层测试通过，含子测试共 58 PASS，0 FAIL；日志 %TEMP%/gin-admin-task-3.3-r3-final-handler.log`、`framework/handler/handler_test.go:1003 Test_ErrorResponder_PanicResponseTakeover：[BR-22/AC-59] 缓冲已写未提交时 RespondPanic 在 Written 检查前通过 IPanicResponseTakeover 接管并写 INTERNAL，旧缓冲/panic 文本不泄漏；已对外提交时 TakeOverPanic 返回 false 且不重写`、`既有 Test_Register_* 与 Test_ErrorResponder_* 全部回归通过（普通成功、绑定、错误映射、已提交边界、未提交 panic 恢复、业务已写成功响应不追加信封）`。
+- **行为证据**：命令 `gofmt -l framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go framework/handler/response.go framework/handler/handler_test.go`；退出码 0；证据位置 `最终候选上输出为空，六个手写 Go 文件（含 handler/response.go、handler/handler_test.go）均符合 gofmt；无超过 120 字符的源码行`。
+- **行为证据**：命令 `go vet ./framework/middleware ./framework/handler`；退出码 0；证据位置 `最终候选上无输出，middleware 与 handler 两个受影响包均通过 go vet`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck -root framework/middleware; go run ./openspec/scripts/rulecheck -root framework/handler`；退出码 0；证据位置 `最终候选上两个已改变包均输出 rulecheck: 通过（导出文档、I 前缀接口命名、格式等机械规则）；新增 IPanicResponseTakeover 与 TakeOverPanic 文档及测试替身断言均通过`。
+- **行为证据**：命令 `wsl -d Ubuntu -- bash -lc "cd /mnt/e/project/src/refactor-gin-admin-backend && export GIT_DIR=/mnt/e/project/src/refactor/.git/worktrees/refactor-gin-admin-backend GIT_WORK_TREE=/mnt/e/project/src/refactor-gin-admin-backend && bash openspec/scripts/lint-rules.sh"`；退出码 0；证据位置 `最终候选上退出 0；R1 错误码未使用数值字面量、R2 无同义错误码常量、R3 导出接口 I 前缀、R4 pkg/ 未依赖 framework|internal|cmd 通过；R5 按脚本在无 scripts/generate-proto.sh 时跳过（仓库尚无协议生成链）；WSL 需用 GIT_DIR/GIT_WORK_TREE 覆盖 worktree 的 Windows .git 路径才能按 git ls-files 扫描`。
+- **行为证据**：命令 `openspec status --change gin-admin-backend --json`；退出码 0；证据位置 `changeRoot=E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend；isPlanningComplete=true；仅确认变更根，不表示验收通过`。
+- **行为证据**：命令 `C:/Users/EDY/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `Workflow structure check: OK；Implementation anchors not checked；只做结构与落位核对，不构成验收或独立复核；使用 DSH bundled Python 3.12.14`。
+- **行为证据**：命令 `C:/Users/EDY/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir "E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend" --task 3.3 --base bd3f265794fc1c0ca1dbe3fda8a173a52d6842f0 --id-only`；退出码 0；证据位置 `最终定向验证前后两次均输出 tree:a34a2f443de57bffa2aaf40deb6a953dd9b9f78b；固定 base 为 bd3f265794fc1c0ca1dbe3fda8a173a52d6842f0；两次 ID 一致，验证后未再改动源码`。
+- **行为证据**：命令 `go list -f '{{.ImportPath}} {{.Imports}}' ./framework/middleware ./framework/handler; go list -deps ./framework/middleware`；退出码 0；证据位置 `middleware 仅导入标准库与第三方 gin，以及本项目 platform-admin/framework/handler、platform-admin/framework/packet、platform-admin/pkg/uerror；项目传递依赖仅 framework/packet、framework/handler、pkg/uerror，无 internal、cmd、业务 protobuf/pb、pbconv、存储包或 tools，符合项目规范 §4.1/§4.2 组合层依赖`、`handler 只导入标准库、gin、validator、protobuf 运行时与 framework/packet、pkg/uerror，不导入 middleware 或其实现；middleware 导入 framework/handler 的新导出接口，单向无 import cycle`。
+- **行为证据**：命令 `git status --short --untracked-files=all`；退出码 0；证据位置 `最终显示 M framework/handler/response.go、M framework/handler/handler_test.go、M openspec/changes/gin-admin-backend/tasks.md（tasks.md 为主执行者维护的审查回填，本实现者未触碰）与四个未跟踪 middleware 文件；本实现者未修改任务范围外其他文件，未提交未暂存`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-3-3`
+  - 复核者：`review-3-3`
+  - 复核候选：`tree:a34a2f443de57bffa2aaf40deb6a953dd9b9f78b`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.2 | 待复核 | - |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.4.10 | 待复核 | - |
-  | 项目规范 §3.7.8 | 待复核 | - |
-  | 项目规范 §3.7.14 | 待复核 | - |
-  | 项目规范 §3.7.15 | 待复核 | - |
-  | 项目规范 §3.7.17 | 待复核 | - |
-  | 项目规范 §4.2 | 待复核 | - |
-  | 代码规范 §6.6.3 | 待复核 | - |
-  | 代码规范 §6.7.3 | 待复核 | - |
-  | 代码规范 §7.3 | 待复核 | - |
-  | 代码规范 §7.4 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 代码规范 §10.1.2 | 待复核 | - |
-  | 代码规范 §10.1.4 | 待复核 | - |
-  | 测试规范 §4.1 | 待复核 | - |
-  | 测试规范 §4.2.5 | 待复核 | - |
-  | 测试规范 §4.3 | 待复核 | - |
-  | 测试规范 §5.2 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.2 | 通过 | `pipeline.go:623-624,764-766` 仅在 finalize 外层 WriteHeader 后 markCommitted；未提交 panic 由 INTERNAL 接管（`771-777`、`handler/response.go:192-200`）；成功/失败信封经统一响应器 |
+  | 项目规范 §1.4 | 通过 | `security.go:28-32,75-85,181-238`、`pipeline.go:61-85,340-354` 仅注入接口并传递最小身份/不透明栅栏，不接触业务持久化模型 |
+  | 项目规范 §3.4.10 | 通过 | `pipeline.go:325-354` 只转交已验标识、Nonce 回执与 fence，无业务表/键/模型读取 |
+  | 项目规范 §3.7.8 | 通过 | `pipeline.go:209-236,514-583`、`security.go:240-328` 仅运行时机制；`go list -deps` 无 internal/cmd/业务 protobuf/pb |
+  | 项目规范 §3.7.14 | 通过 | `pipeline.go:98-108` Pipeline 只存注入配置与请求序号；Nonce 运行态由 INonceBarrier 注入，无业务裁决 |
+  | 项目规范 §3.7.15 | 通过 | 接口在调用方包定义（`pipeline.go:55-59,75-85`、`security.go:28-32,200-238`）；只传 Identity/回执/fence；`IPanicResponseTakeover` 在 handler 消费方定义、middleware 实现，依赖倒置 |
+  | 项目规范 §3.7.17 | 通过 | Ingress 先 Gate 后 Session；Session 仅从 Authorization 取 Bearer（`pipeline.go:216-236,505-512`），无令牌签发/账本/撤销逻辑 |
+  | 项目规范 §4.2 | 通过 | `go list -deps` middleware 项目依赖仅 handler/packet/uerror；handler 不导入 middleware，无环、无 internal/cmd/pb |
+  | 代码规范 §6.6.3 | 通过 | `pipeline.go:295-335,470-479,624-635`、`handler/response.go:192-200` 输出固定公开码/文案，无内部原因外泄 |
+  | 代码规范 §6.7.3 | 通过 | `pipeline.go:537-570` 记录 ERROR+类型+堆栈并写 INTERNAL；`handler/response.go:192-200` 通过 IPanicResponseTakeover 在 Written 检查前接管；`pipeline_test.go:1389-1432` 真实 Register 缓冲 panic 用例通过 |
+  | 代码规范 §7.3 | 通过 | `pipeline.go:566-582` 仅记 trace/method/route/status/duration/outcome；Recover/RespondPanic 不记 panic 文本；敏感日志断言 `pipeline_test.go:1268-1449` |
+  | 代码规范 §7.4 | 通过 | `pipeline.go:514-523,645-652` 同步 trace/request 头；访问与异常日志均带 trace_id |
+  | 代码规范 §9.3 | 通过 | `security.go:242-279,57-84,337-376,422-473` 验签/时间/作用域/Nonce/常量时间比较/GCM 有界；`pipeline.go:367-403` 有界读取；无真实密钥硬编码，未冻结 Q-09/Q-10 |
+  | 代码规范 §10.1.2 | 通过 | 接口均调用方定义、最小化并 I 前缀导出；`handler/response.go:46-52` 的单方法接口，handler 不依赖 middleware 实现 |
+  | 代码规范 §10.1.4 | 通过 | `pipeline.go:434,684,686`、`pipeline_test.go:763,782`、`security_test.go:49,81,143,225,274,309,362`、`handler_test.go:944-945` 均有编译期接口校验 |
+  | 测试规范 §4.1 | 通过 | 覆盖正常/参数/状态/认证/错误映射/副作用/重放并发；`pipeline_test.go:911-945,1088-1147,1389-1432` 及 `handler_test.go:1003` 覆盖成功自写、状态语义、缓冲 panic、接管契约 |
+  | 测试规范 §4.2.5 | 通过 | 独立 WSL `go test -v -mod=readonly -race -count=10 -run '^Test_' ./framework/middleware` 退出 0：220 顶层 PASS、1600 条 PASS、0 FAIL/SKIP/DATA RACE；handler `-race -count=1` 也通过 |
+  | 测试规范 §4.3 | 通过 | `security_test.go:1617-1647` 用 testing.B、预热后 ResetTimer、ReportAllocs、b.N 并保留结果；独立复跑 300073 次、3786 ns/op、5182 B/op、16 allocs/op |
+  | 测试规范 §5.2 | 通过 | `security_test.go` 用内存时钟/编解码/屏障/Gate/认证/限流替身，`handler_test.go:933-1000` 用内存 writer；无真实 DB/Redis/外部 HTTP，保留被测入口 |
+  | 测试规范 §5.3 | 通过 | `pipeline_test.go:159,230`、`security_test.go:855,1223,1608` 等失败信息已含输入/got/want；本次修改测试断言独立抽检完整 |
+
+- **复核结论**：`review-3-3` 第 3 轮复审通过；原成功正文/状态语义回归、handler.Register 缓冲 panic 接管和断言证据缺项均已解决，最终候选一致。
 
 ### Task 3.4: 适配飞书查询与独立事件回调
 
