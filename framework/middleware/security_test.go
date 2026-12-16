@@ -29,7 +29,7 @@ const (
 	_testEncA           = "enc-a"
 	_testEncOld         = "enc-old"
 	_testEncB           = "enc-b"
-	_testPurpose        = "admin.profile.read"
+	_testPurpose        = "interactive"
 	_testNonce          = "nonce-1"
 	_testBearer         = "bff-access-token-1"
 	_testEnvelopeHeader = "X-Test-Bff-Envelope"
@@ -930,7 +930,7 @@ func Test_VerifyRequest_RejectsTamperingTimeWindowAndInvalidScope(t *testing.T) 
 			{
 				name: "交互用途被改",
 				mutate: func(_ *TransportInput, envelope *RequestEnvelope) {
-					envelope.Purpose = "admin.write"
+					envelope.Purpose = "background"
 				},
 				wantText: "签名不匹配",
 			},
@@ -1100,6 +1100,62 @@ func Test_VerifyRequest_RejectsTamperingTimeWindowAndInvalidScope(t *testing.T) 
 			t.Fatalf("空规范应被拒绝: got err=%v, want error containing 签名规范为空", err)
 		}
 		f.canonicalizer.empty = false
+	})
+}
+
+// Test_VerifyRequest_PurposeAllowlist 验证已验 purpose 仅接受 Q-09 冻结的四种取值。
+func Test_VerifyRequest_PurposeAllowlist(t *testing.T) {
+	f := newTestFixture(t)
+	pipeline := f.pipeline(t)
+	base := testRequestSpec{
+		Method:    http.MethodPost,
+		Path:      "/v1/accounts/42",
+		Nonce:     "nonce-purpose-allowlist",
+		Plaintext: []byte(`{}`),
+	}
+
+	t.Run("[BR-20/AC-54] login/refresh/background/interactive 四种用途均按签名范围返回", func(t *testing.T) {
+		for _, purpose := range []string{"login", "refresh", "background", "interactive"} {
+			spec := base
+			spec.Purpose = purpose
+			spec.Nonce = "nonce-purpose-ok-" + purpose
+			input, envelope, _ := f.parts(t, spec)
+			verified, err := pipeline.VerifyRequest(input, envelope)
+			if err != nil {
+				t.Fatalf("允许用途 %q 验签失败: got err=%v, want err=nil", purpose, err)
+			}
+			if verified.Scope.Purpose != purpose {
+				t.Fatalf("已验用途 = %q; want %q", verified.Scope.Purpose, purpose)
+			}
+		}
+	})
+
+	t.Run("[BR-20/AC-54] 未知、大小写变体与带空白用途即使签名正确也在业务前拒绝", func(t *testing.T) {
+		invalidPurposes := []string{
+			"admin.write",
+			"Interactive",
+			"LOGIN",
+			"interactive ",
+			" interactive",
+			"interactive\n",
+			"refresh\t",
+		}
+		for index, purpose := range invalidPurposes {
+			spec := base
+			spec.Purpose = purpose
+			spec.Nonce = fmt.Sprintf("nonce-purpose-bad-%d", index)
+			input, envelope, _ := f.parts(t, spec)
+			verified, err := pipeline.VerifyRequest(input, envelope)
+			if err == nil {
+				t.Fatalf("非法用途 %q 验签未拒绝: got verified=%+v, want error", purpose, verified)
+			}
+			if !strings.Contains(err.Error(), "交互用途不受支持") {
+				t.Fatalf("非法用途 %q 错误 = %q; want 包含 交互用途不受支持", purpose, err.Error())
+			}
+			if verified.Scope.Purpose != "" {
+				t.Fatalf("非法用途 %q 返回了部分已验证范围: got %+v, want 零值", purpose, verified.Scope)
+			}
+		}
 	})
 }
 

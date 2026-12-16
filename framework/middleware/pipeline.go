@@ -68,11 +68,12 @@ type Identity struct {
 	SessionID string // 已验会话标识。
 }
 
-// RequestContext 是中间件向业务模块转交的最小请求上下文：请求标识、最小身份与不透明栅栏。
+// RequestContext 是中间件向业务模块转交的最小请求上下文：请求标识、最小身份、不透明栅栏与已验用途。
 type RequestContext struct {
 	RequestID string   // 当前请求的服务器关联标识。
 	Identity  Identity // 已验证的最小身份；登录等无会话入口保持零值。
 	Fence     any      // 安全门返回的服务器内不透明请求栅栏；中间件不解释、不持久化。
+	Purpose   string   // 已验签名覆盖的交互用途；业务按注册路由复核后传给活动记账。
 }
 
 // IIngressGate 将已验证的防重放凭据与业务安全门匹配，并返回只在当前服务器请求内使用的不透明栅栏。
@@ -347,7 +348,11 @@ func (p *Pipeline) admitBFF(c *gin.Context) bool {
 		hasBody:    envelope.Body != nil,
 		body:       plaintext,
 	})
-	setRequestContext(c, RequestContext{RequestID: handler.TraceID(c), Fence: fence})
+	setRequestContext(c, RequestContext{
+		RequestID: handler.TraceID(c),
+		Fence:     fence,
+		Purpose:   verified.Scope.Purpose,
+	})
 	setProtectionState(c, protectionState{binding: ResponseBinding{
 		Method:        verified.Scope.Method,
 		Path:          verified.Scope.Path,

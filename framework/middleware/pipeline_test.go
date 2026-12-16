@@ -390,7 +390,7 @@ func Test_BuildPipeline_SignatureClockAndTamperRejectBeforeBusiness(t *testing.T
 			prepare: func(t *testing.T, f *testFixture) *http.Request {
 				request, _ := f.httpRequest(t, testRequestSpec{Nonce: "nonce-tamper-purpose", Plaintext: []byte(`{}`)})
 				meta := readTestMetadata(t, request)
-				meta.Purpose = "admin.write"
+				meta.Purpose = "background"
 				writeTestMetadata(t, request, meta)
 				return request
 			},
@@ -709,8 +709,10 @@ func Test_BuildPipeline_SessionRequiresHeaderBearer(t *testing.T) {
 				"want identity={tenant-1 account-1 session-1} ok=true", captured.Identity, capturedOK)
 		}
 		if captured.Fence != "fence-token-1" || captured.RequestID == "" ||
+			captured.Purpose != _testPurpose ||
 			captured.RequestID != recorder.Header().Get(handler.TRACE_ID_HEADER) {
-			t.Fatalf("业务上下文缺少不透明栅栏或请求标识: got context=%+v, want Fence=fence-token-1 RequestID 非空", captured)
+			t.Fatalf("业务上下文缺少不透明栅栏、请求标识或已验用途: got context=%+v, want Fence=fence-token-1 RequestID 非空 Purpose=%s",
+				captured, _testPurpose)
 		}
 		if events := f.events.snapshot(); len(events) != 2 || events[0] != "gate" || events[1] != "auth" {
 			t.Fatalf("安全门与认证顺序 = %v, want [gate auth]", events)
@@ -747,8 +749,10 @@ func Test_BuildPipeline_SessionRequiresHeaderBearer(t *testing.T) {
 		if f.auth.callCount() != 0 {
 			t.Fatalf("非会话入口不应调用认证器: got calls=%d, want calls=0", f.auth.callCount())
 		}
-		if !capturedOK || captured.Fence != "fence-token-1" || captured.Identity != (Identity{}) {
-			t.Fatalf("非会话入口上下文: got context=%+v ok=%v, want Fence=fence-token-1 Identity 零值 ok=true", captured, capturedOK)
+		if !capturedOK || captured.Fence != "fence-token-1" || captured.Identity != (Identity{}) ||
+			captured.Purpose != _testPurpose {
+			t.Fatalf("非会话入口上下文: got context=%+v ok=%v, want Fence=fence-token-1 Identity 零值 Purpose=%s ok=true",
+				captured, capturedOK, _testPurpose)
 		}
 	})
 }
@@ -796,6 +800,83 @@ func (c *countingReadCloser) Close() error {
 	return nil
 }
 
+// Test_BuildPipeline_RequestContextCarriesVerifiedPurpose 验证已验用途写入 RequestContext 且非法用途在业务前拒绝。
+func Test_BuildPipeline_RequestContextCarriesVerifiedPurpose(t *testing.T) {
+	cases := []struct {
+		name    string
+		path    string
+		purpose string
+	}{
+		{name: "login", path: "/v1/login", purpose: "login"},
+		{name: "refresh", path: "/v1/refresh", purpose: "refresh"},
+		{name: "background", path: "/v1/background-poll", purpose: "background"},
+		{name: "interactive", path: "/v1/interactive", purpose: "interactive"},
+	}
+	for _, testCase := range cases {
+		testCase := testCase
+		t.Run("[BR-09/AC-26] 入口转交已验 "+testCase.name+" 用途", func(t *testing.T) {
+			f := newTestFixture(t)
+			pipeline := f.pipeline(t)
+			router := newTestEngine()
+			var businessCalls atomic.Int32
+			var captured RequestContext
+			var capturedOK bool
+			router.POST(testCase.path, pipeline.Ingress(), func(c *gin.Context) {
+				businessCalls.Add(1)
+				captured, capturedOK = RequestContextFrom(c)
+				c.JSON(http.StatusOK, gin.H{"ok": true})
+			})
+			request, _ := f.httpRequest(t, testRequestSpec{
+				Path:      testCase.path,
+				Nonce:     "nonce-purpose-relay-" + testCase.name,
+				Purpose:   testCase.purpose,
+				Plaintext: []byte(`{}`),
+			})
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusOK || businessCalls.Load() != 1 {
+				t.Fatalf("用途转交结果: got status=%d calls=%d body=%s, want 200/1",
+					recorder.Code, businessCalls.Load(), recorder.Body.String())
+			}
+			if !capturedOK || captured.Purpose != testCase.purpose {
+				t.Fatalf("已验用途上下文: got ok=%v context=%+v, want Purpose=%q",
+					capturedOK, captured, testCase.purpose)
+			}
+			if captured.Fence == nil {
+				t.Fatalf("用途转交上下文缺少不透明栅栏: got %+v, want Fence 非 nil", captured)
+			}
+		})
+	}
+
+	t.Run("[BR-20/AC-54] 非法用途即使签名正确也在占用 Nonce 与安全门前拒绝", func(t *testing.T) {
+		f := newTestFixture(t)
+		pipeline := f.pipeline(t)
+		router := newTestEngine()
+		var businessCalls atomic.Int32
+		router.POST("/v1/test", pipeline.Ingress(), func(c *gin.Context) {
+			businessCalls.Add(1)
+			c.JSON(http.StatusOK, gin.H{"ok": true})
+		})
+		request, _ := f.httpRequest(t, testRequestSpec{
+			Nonce:     "nonce-purpose-invalid",
+			Purpose:   "admin.write",
+			Plaintext: []byte(`{}`),
+		})
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("非法用途请求状态 = %d; want 400; body=%s", recorder.Code, recorder.Body.String())
+		}
+		if businessCalls.Load() != 0 {
+			t.Fatalf("非法用途仍调用业务 %d 次; want 0", businessCalls.Load())
+		}
+		if f.barrier.claimCount() != 0 || f.gate.callCount() != 0 {
+			t.Fatalf("非法用途提前占用或入门: barrier=%d gate=%d; want 0/0",
+				f.barrier.claimCount(), f.gate.callCount())
+		}
+	})
+}
+
 // Test_BuildPipeline_SessionRelaysIdentityFenceAndVerifiedView 覆盖已验视图绑定、身份与栅栏转交及 GET 不读体。
 func Test_BuildPipeline_SessionRelaysIdentityFenceAndVerifiedView(t *testing.T) {
 	t.Run("[BR-22/AC-57] 已验请求视图供统一处理器按方法绑定并转交身份与栅栏", func(t *testing.T) {
@@ -838,6 +919,9 @@ func Test_BuildPipeline_SessionRelaysIdentityFenceAndVerifiedView(t *testing.T) 
 		if !capturedOK || captured.Identity != wantIdentity {
 			t.Fatalf("转交身份: got identity=%+v ok=%v, "+
 				"want identity={tenant-1 account-1 session-1} ok=true", captured.Identity, capturedOK)
+		}
+		if captured.Purpose != _testPurpose {
+			t.Fatalf("会话后用途 = %q; want 保持 %q", captured.Purpose, _testPurpose)
 		}
 		if captured.Fence != "fence-token-1" || captured.RequestID == "" {
 			t.Fatalf("转交栅栏或请求标识不完整: got context=%+v, want Fence=fence-token-1 RequestID 非空", captured)

@@ -1456,7 +1456,8 @@
 
 **Files:**
 - Create: `internal/module/admin/module.go`、`internal/module/admin/routes.go`、`internal/module/admin/handlers.go`
-- Test: `internal/module/admin/routes_test.go`
+- Modify: `framework/middleware/pipeline.go`（传递已验 purpose）、`framework/middleware/security.go`（校验 purpose 允许值）
+- Test: `internal/module/admin/routes_test.go`、`framework/middleware/pipeline_test.go`、`framework/middleware/security_test.go`
 - 路径来源：`design.md` §3.3 放置决议第 162、163、164、165 行。
 
 **规范条款：**
@@ -1487,58 +1488,68 @@
 
 **依赖与前置条件：** 所接的用例及框架接口就绪。Q-09 已按 design §2.4 冻结，可以据此承诺线行为；Q-12/Q-13 已按 design §2.5 保守冻结，未确认分支拒绝且不默认授权。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.5 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 让模块显式注册路由；查询与写入只复用对应的业务裁决，普通路由不跳过 BFF 安全门。模块反向依赖框架使用方接口或上层构造，不让框架引用内部模型。
   - 协议转换层输出 ProtoJSON 结构及生成枚举，保留内部错误链而不公开；仅确定未执行且仍可按基线恢复的 Access 过期能够输出 `TOKEN_EXPIRED`，其他拒绝和未知结果保持可区分。 登录另校验声明身份、认证时刻、期限、作用域和独立登录结果 ID，不用传输签名本身替代声明裁决。
   - 模块托管复核组件，回调保留独立入口；在进程内调用实际已注册路由，逐入口核对认证、鉴权、参数、错误映射和副作用，包含同注册路径不同方法与未登录但需要栅栏的登录/刷新。
+  - 按 design §2.4，把签名已验证 purpose 通过 `middleware.RequestContext.Purpose` 交给 admin handler；middleware 拒绝未知 purpose，handler 拒绝路由与 purpose 不匹配，Query/Write 活动记账只使用实际已验 interactive 用途，补 `[BR-09/AC-26]` 正反测试（background/refresh/失败不续期、浏览器自报无影响）。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -count=1 -run '^Test_(RegisterRoutes|BFFRoute|EventRoute|Module)_' ./internal/module/admin`
   Expected: 匹配的路由与权限表一一相符；拒绝和错误映射不产生不允许的写入/审计或响应泄漏，飞书路径不暴露 BFF 方法。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
-  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/module.go internal/module/admin/routes.go internal/module/admin/handlers.go internal/module/admin/routes_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.5` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/module.go internal/module/admin/routes.go internal/module/admin/handlers.go internal/module/admin/routes_test.go framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.5` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
   git add --intent-to-add -- internal/module/admin/module.go internal/module/admin/routes.go internal/module/admin/handlers.go internal/module/admin/routes_test.go openspec/changes/gin-admin-backend
-  git commit --only -m "feat: 注册后台模块及版本化业务端点" -- internal/module/admin/module.go internal/module/admin/routes.go internal/module/admin/handlers.go internal/module/admin/routes_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 注册后台模块及版本化业务端点" -- internal/module/admin/module.go internal/module/admin/routes.go internal/module/admin/handlers.go internal/module/admin/routes_test.go framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go openspec/changes/gin-admin-backend
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -count=1 -run '^Test_(RegisterRoutes|BFFRoute|EventRoute|Module)_' ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.5/test-output.txt：退出码 0；13 个顶层测试、110 个 PASS、0 FAIL、0 SKIP；含新增 [BR-09/AC-26] Test_BFFRoute_ActivityPurpose 表驱动正反用例`、`.superpowers/sdd/gin-admin-backend/task-3.5/snapshot-before.txt 与 snapshot-after.txt 均为 tree:20a7980d2c5f1ba66dcf2d9bc2b65e1e1ea6775c`。
+- **行为证据**：命令 `go test -v -mod=readonly -count=1 ./framework/middleware`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.5/middleware-test-output.txt：退出码 0；24 个顶层测试、169 个 PASS、0 FAIL、0 SKIP；含 Test_VerifyRequest_PurposeAllowlist 与 Test_BuildPipeline_RequestContextCarriesVerifiedPurpose`。
+- **行为证据**：命令 `CGO_ENABLED=1 (PATH 含 D:/TDM-GCC-64/bin) go test -race -mod=readonly -count=10 -run '^Test_(RegisterRoutes|BFFRoute|EventRoute|Module)_' ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.5/race-output.txt：ok platform-admin/internal/module/admin；admin 目标测试重复 10 次无 DATA RACE`。
+- **行为证据**：命令 `CGO_ENABLED=1 (PATH 含 D:/TDM-GCC-64/bin) go test -race -mod=readonly -count=10 ./framework/middleware`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.5/middleware-race-output.txt：ok platform-admin/framework/middleware；middleware 包重复 10 次无 DATA RACE`。
+- **行为证据**：命令 `go vet ./internal/module/admin ./framework/middleware`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.5/vet-output.txt：空输出，两个受影响包静态检查通过`。
+- **行为证据**：命令 `gofmt -l internal/module/admin/module.go internal/module/admin/routes.go internal/module/admin/handlers.go internal/module/admin/routes_test.go framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.5/gofmt-output.txt：空输出，八个任务 Go 文件均无需格式修正`。
+- **行为证据**：命令 `C:/Users/EDY/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.5/workflow-check.txt：Workflow structure check: OK（Implementation anchors not checked）`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-3.5/rulecheck-output.txt：rulecheck: 通过`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-3-5`
+  - 复核者：`review-3-5`
+  - 复核候选：`tree:20a7980d2c5f1ba66dcf2d9bc2b65e1e1ea6775c`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.2 | 待复核 | - |
-  | 项目规范 §1.3 | 待复核 | - |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.4.8 | 待复核 | - |
-  | 项目规范 §3.4.9 | 待复核 | - |
-  | 项目规范 §3.4.10 | 待复核 | - |
-  | 项目规范 §3.7.15 | 待复核 | - |
-  | 项目规范 §4.1 | 待复核 | - |
-  | 代码规范 §6.3.3 | 待复核 | - |
-  | 代码规范 §6.5.4 | 待复核 | - |
-  | 代码规范 §6.6.3 | 待复核 | - |
-  | 代码规范 §8.1.3 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 代码规范 §10.1.4 | 待复核 | - |
-  | 测试规范 §4.1 | 待复核 | - |
-  | 测试规范 §4.2.3 | 待复核 | - |
-  | 测试规范 §5.2 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.2 | 通过 | `module.go:70-125,152-159` 业务码映射来自 pb 枚举且与 error_code.proto 一致；`routes.go:266-278` 统一 handler+ErrorResponder；无手写信封，装配码用 packet.UNKNOWN |
+  | 项目规范 §1.3 | 通过 | `module.go:62-66,238-258` 实现 lifecycle.IComponent；`routes.go:150-263,324-338` 两个显式注册入口；无 init/全局注册，NewModule 不启协程；启停测试 `routes_test.go:2713-2746` |
+  | 项目规范 §1.4 | 通过 | `module.go:32-45,127-231` 显式注入；框架经 RequestContext 的已验身份/栅栏/用途与 NonceReceipt 使用结果，不读业务内部模型 |
+  | 项目规范 §3.4.8 | 通过 | 仅更新后 Files 的 8 个文件；module/routes/handlers 按职责分文件，无 init，不引用其他模块私有实现 |
+  | 项目规范 §3.4.9 | 通过 | `module.go:48-60,162-216` 会话/资格/查询/写入/安全门/复核由 admin 用例持有；purpose 校验是入口协议层，活动/会话规则仍在 admin |
+  | 项目规范 §3.4.10 | 通过 | 框架仅新增已验 Purpose string（`pipeline.go:71-77,351-355`）；IIngressGate/IAuthenticator 由 admin 实现，不共享内部模型/表键 |
+  | 项目规范 §3.7.15 | 通过 | 使用方接口由 framework/middleware 定义、admin Module 实现；middleware 不导入 admin，RequestContext 只携最小已验身份/栅栏/用途 |
+  | 项目规范 §4.1 | 通过 | middleware 改动未新增 internal 导入；admin 仅用框架公开契约/pb/uerror/gin/标准库；go build ./... 与 import 核对通过 |
+  | 代码规范 §6.3.3 | 通过 | 失败均 uerror + pb 枚举；purpose 失配走 INVALID_REQUEST，合法性白名单在 security；无错误码数值字面量/同义常量 |
+  | 代码规范 §6.5.4 | 通过 | 响应只经 ErrorResponder 取固定公开 msg；内部 purpose 文案不直出；403 不泄漏权限的断言保留 |
+  | 代码规范 §6.6.3 | 通过 | 唯一对外映射边界 handler.Register→ErrorResponder；非法 purpose 在 VerifyRequest 框架拒绝，handler 路由失配业务拒绝，错误可区分且保留原因链 |
+  | 代码规范 §8.1.3 | 通过 | gin 入口 I/O 派生自 c.Request.Context()；新增 purpose 校验为纯上下文读取；Module 适配器 ctx 首参，不存 context |
+  | 代码规范 §9.3 | 通过 | purpose 先做四值白名单审计且位于 Nonce/安全门前（`security.go:257-262,289-297`），pipeline 仅转交已验值（`:351-355`），handler 按路由匹配（`handlers.go:66-90,109-152,375-378,407-410`） |
+  | 代码规范 §10.1.4 | 通过 | `module.go:62-66` 三个接口编译期校验；测试替身校验保留（`routes_test.go:80,104-107,242,271`） |
+  | 测试规范 §4.1 | 通过 | 13 个 `[BR-09/AC-26]` 用例 `routes_test.go:1599-1930` 覆盖 interactive/background/refresh/失败/未授权/浏览器自报/路由失配/缺/未知 purpose；middleware 白名单/转交 `security_test.go:1107-1159`、`pipeline_test.go:804-877`；原路由维度保留 |
+  | 测试规范 §4.2.3 | 通过 | 本层无新增锁/裁决点；版本冲突由既有 mutation 用例比较，路由只验映射与无副作用；两包 -race 通过且不冒充 DB 唯一约束 |
+  | 测试规范 §5.2 | 通过 | `routes_test.go:368-403` 内存事务/受控时钟/目录替身，测试入口按路由写 RequestContext；无真实外部 I/O，保留真实路由/handler/用例入口 |
+  | 测试规范 §5.3 | 通过 | 新测试断言具体 HTTP/业务码/状态/活动字段并含 got/want；helper t.Helper；拒绝状态不变；旧断言未削弱（两处 !=200 为后续改进） |
+
+- **复核结论**：`review-3-5` 第 1 轮复审通过；middleware 四值白名单、RequestContext.Purpose 转交、admin 路由与用途匹配及 AC-26 正反测试均已闭环，原 16 项通过项保持。
 
 ### Task 3.6: 装配生产适配器和受限入口，交付构建目标
 

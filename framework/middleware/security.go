@@ -23,6 +23,11 @@ const (
 	_MIN_SIGNING_KEY_BYTES = sha256.Size
 	// _AES_256_KEY_BYTES 是 AES-256 要求的密钥长度。
 	_AES_256_KEY_BYTES = 32
+	// _BFF_PURPOSE_LOGIN 等是 Q-09 冻结的允许交互用途，不使用未知取值回落。
+	_BFF_PURPOSE_LOGIN       = "login"
+	_BFF_PURPOSE_REFRESH     = "refresh"
+	_BFF_PURPOSE_BACKGROUND  = "background"
+	_BFF_PURPOSE_INTERACTIVE = "interactive"
 )
 
 // IClock 提供由组合根注入的当前时间，使时间窗与 Nonce 到期不依赖进程真实时钟。
@@ -252,6 +257,9 @@ func (p *Pipeline) VerifyRequest(input TransportInput, envelope RequestEnvelope)
 	if strings.TrimSpace(envelope.Purpose) == "" || envelope.Nonce == "" {
 		return VerifiedRequest{}, fmt.Errorf("验证 BFF 请求失败: 交互用途或 Nonce 缺失")
 	}
+	if !isAllowedBFFPurpose(envelope.Purpose) {
+		return VerifiedRequest{}, fmt.Errorf("验证 BFF 请求失败: 交互用途不受支持")
+	}
 	if envelope.IssuedAt.IsZero() {
 		return VerifiedRequest{}, fmt.Errorf("验证 BFF 请求失败: 签发时间缺失")
 	}
@@ -276,6 +284,16 @@ func (p *Pipeline) VerifyRequest(input TransportInput, envelope RequestEnvelope)
 		return VerifiedRequest{}, fmt.Errorf("验证 BFF 请求失败: 签名不匹配")
 	}
 	return VerifiedRequest{Scope: scope, Digest: sha256.Sum256(canonical)}, nil
+}
+
+// isAllowedBFFPurpose 仅接受 Q-09 冻结的四个交互用途值，拒绝未知、大小写变体与带空白的取值。
+func isAllowedBFFPurpose(purpose string) bool {
+	switch purpose {
+	case _BFF_PURPOSE_LOGIN, _BFF_PURPOSE_REFRESH, _BFF_PURPOSE_BACKGROUND, _BFF_PURPOSE_INTERACTIVE:
+		return true
+	default:
+		return false
+	}
 }
 
 // buildSigningScope 从实际传输要素与候选请求构造签名范围，并深拷贝可变字段避免别名。
