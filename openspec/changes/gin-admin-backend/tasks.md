@@ -912,23 +912,23 @@
 
 **依赖与前置条件：** 2.1–2.4、2.6 的接口可用。仅 Q-12 命中的人工绑定、计数和名单分支待需求方确认；Q-13 仅影响审计内容，不能放松人工同成同败。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.7 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 用提交锁内的最新会话、在职新鲜度、栅栏、授权和目标版本决策。对三类整份替换分别判版本，拒绝不写部分状态及成功审计。对可开启的账户另外核对可信在职事实仍有效。
   - 用同步屏障造撤权先/写入先两种排序，以及已入站请求越过新鲜度、并发停组、旧配置覆盖和审计失败；按关联场景覆盖目标、组与审计的状态和副作用。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(SetAccountEnabled|ReplaceBindings|CreateRole|CopyRole|EditRole|DeleteRole|ReplaceDelegates|ManageMutation)_' ./internal/module/admin`
   Expected: 只允许当前合法的整次变更；过期、撤权、栅栏变化和版本冲突按各自原因拒绝；失败不生成成功审计。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/mutations.go internal/module/admin/mutations_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.7` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.7` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -937,29 +937,38 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -race -count=10 -run '^Test_(SetAccountEnabled|ReplaceBindings|CreateRole|CopyRole|EditRole|DeleteRole|ReplaceDelegates|ManageMutation)_' ./internal/module/admin`；退出码 0；证据位置 `在 WSL Ubuntu（go1.26.8、gcc 15.2.0）以同一命令参数运行并启用真实 -race；870 行 PASS（含顶层与子测试）、0 FAIL、0 SKIP；日志 .superpowers/sdd/gin-admin-backend/task-2.7/targeted-test-wsl-race.log；宿主 Windows 无 cgo 编译器，故竞态验证由 WSL 完成`。
+- **行为证据**：命令 `go test -v -mod=readonly -count=10 -run '^Test_(SetAccountEnabled|ReplaceBindings|CreateRole|CopyRole|EditRole|DeleteRole|ReplaceDelegates|ManageMutation)_' ./internal/module/admin`；退出码 0；证据位置 `Windows 上去除不可用的 -race 后定向匹配 12 个顶层测试及全部子测试并重复 10 次，870 行 PASS（含顶层与子测试）、0 FAIL、0 SKIP；日志 .superpowers/sdd/gin-admin-backend/task-2.7/targeted-test.log`。
+- **行为证据**：命令 `go test -mod=readonly -count=1 ./internal/module/admin`；退出码 0；证据位置 `受影响 admin 包全部测试通过；日志 .superpowers/sdd/gin-admin-backend/task-2.7/admin-package-test.log`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `补齐 mutations_test.go 的 37 个导出声明文档注释后输出 rulecheck: 通过；日志 .superpowers/sdd/gin-admin-backend/task-2.7/rulecheck.log`。
+- **行为证据**：命令 `go vet -mod=readonly ./internal/module/admin`；退出码 0；证据位置 `受影响 admin 包静态检查无输出且退出码 0`。
+- **行为证据**：命令 `gofmt -l internal/module/admin/mutations.go internal/module/admin/mutations_test.go`；退出码 0；证据位置 `无列出路径，两个任务文件格式检查通过`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `使用 DSH bundled Python 3.12.14 运行；输出 Workflow structure check: OK；未检查 implementation anchors，不构成验收或独立复核；日志 .superpowers/sdd/gin-admin-backend/task-2.7/check-workflow.log`。
+- **行为证据**：命令 `git status --short --untracked-files=all`；退出码 0；证据位置 `实现者写范围仅 ?? internal/module/admin/mutations.go 与 ?? internal/module/admin/mutations_test.go；另有修复循环前已存在的 M openspec/changes/gin-admin-backend/tasks.md，本实现者未修改该文件；未暂存、未提交、未派生代理`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-2-7`
+  - 复核者：`review-2-7`
+  - 复核候选：`tree:ca387e7fd5227e5fd2ad9a1e95622ba635c201d2`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.4.8 | 待复核 | - |
-  | 项目规范 §3.4.9 | 待复核 | - |
-  | 项目规范 §4.3 | 待复核 | - |
-  | 代码规范 §6.4.3 | 待复核 | - |
-  | 代码规范 §6.6.5 | 待复核 | - |
-  | 代码规范 §8.1.3 | 待复核 | - |
-  | 代码规范 §9.2.2 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 测试规范 §4.2.1 | 待复核 | - |
-  | 测试规范 §4.2.2 | 待复核 | - |
-  | 测试规范 §4.2.3 | 待复核 | - |
-  | 测试规范 §4.2.5 | 待复核 | - |
-  | 测试规范 §5.1 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.4 | 通过 | `mutations.go:109-178` 模块私有 IMutationStateWriter/MutationService，经 withAuditedTenantTx；`:1574-1678` 只写 admin 表；测试替身仅替换事务 I/O |
+  | 项目规范 §3.4.8 | 通过 | 用例/校验/审计/版本/GORM 原语按职责在 admin 的 mutations.go，测试同包；无 init/跨模块私有实现 |
+  | 项目规范 §3.4.9 | 通过 | 账号启停、绑定、角色组授权/版本/审计在 admin 内裁决执行（`:159-221,642-1547`），未外移 framework/shared |
+  | 项目规范 §4.3 | 通过 | 未改生成物、无根 util/空目录/密钥/跨模块表键；SQL 全参数化（`:1591-1675`）；Input 为模块用例入参 |
+  | 代码规范 §6.4.3 | 通过 | ctx 经 mutate→withAuditedTenantTx 原样传递（`:160-178`）；取消/超时由 store `%w` 保留，未吞掉/降级 |
+  | 代码规范 §6.6.5 | 通过 | 无内部重试；提交结果未知保留 errCommitOutcomeUnknown 且不再写（`store.go:523-531`；测试 `:3107-3126`） |
+  | 代码规范 §8.1.3 | 通过 | I/O/事务入口 ctx 首参（`mutations.go:160-164,644,720,895,975,1068,1132,1213,1325,1436`），ctx 不入结构 |
+  | 代码规范 §9.2.2 | 通过 | 本候选不持共享内存锁，经 store 租户事务锁串行（`store.go:547-592`）；无持 Go 锁做 I/O；测试 fake 互斥仅在 test |
+  | 代码规范 §9.3 | 通过 | 32hex ID/重复/交叠校验（`:428-498,725-738,1218-1224,1330-1336`）；名称/权限范围校验，SQL 参数化，无硬编码密钥 |
+  | 测试规范 §4.2.1 | 通过 | `mutations_test.go:2770-2980` 用 commitEntered/beforeWrite 通道屏障造撤权/写入顺序、停组/绑定顺序、同版本并发；无 Sleep 猜时序 |
+  | 测试规范 §4.2.2 | 通过 | 断言成功数/错误码/状态/成员/版本/审计条数（`:2832-2845,2910-2922,2966-2978,2986-3049`）；拒绝无部分副作用 |
+  | 测试规范 §4.2.3 | 通过 | 测试 fake 互斥写事务串行提交，真实 MutationService 锁内裁决；注释明确不证明 MySQL 行锁/隔离 |
+  | 测试规范 §4.2.5 | 通过 | WSL Ubuntu Go1.26.8/gcc15.2.0 原样 `-race -count=10` 退出 0：12 顶层×10=120 PASS、870 行 PASS、0 FAIL/SKIP/DATA RACE |
+  | 测试规范 §5.1 | 通过 | 受控 mutationTestClock，仅替换事务/时钟；表驱动+t.Run，子测试带 BR/AC；覆盖正常/边界/异常，无真实 I/O；首个停用组子测试已补 AC-38 |
+  | 测试规范 §5.3 | 通过 | mutationTestRequireCode/RequireNoError 断言具体 UError code；状态/版本/审计精确断言（`:1064-1077,1293-1302,2325-2346`）；t.Helper 与 got/want |
+
+- **复核结论**：`review-2-7` 第 1 轮复审通过；补 37 个导出声明文档注释后 rulecheck 通过，唯一缺 AC 子测试已补 AC-38，WSL 原样 -race -count=10 通过。
 
 ### Task 2.8: 在权威读快照内提供授权分页和本人信息
 
