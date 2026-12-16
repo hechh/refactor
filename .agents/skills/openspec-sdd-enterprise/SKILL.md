@@ -22,7 +22,7 @@ description: "在本仓库使用 subagent-driven-development 执行 tasks v3 提
 ## 2. 每个任务的执行循环
 
 1. **确定基线与派发输入。** 主执行者记录任务开始前的基线 `BASE=$(git rev-parse HEAD)`，确认实际工作目录、变更目录、Task ID 和目标阶段。运行 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir <changeDir> --task <TaskID> --role implementer`：脚本从 `tasks.md` 提取完整任务块并填充 [implementer-prompt.md](implementer-prompt.md) 模板，生成 `dispatch-implementer.md` 与 `implementer-result.json` 骨架。把生成的派发文件交给实现者，不手工复制任务块，不改写模板原始占位符；每个子 Agent 仍本人读取规范原文。
-2. **派发实现者。** 使用脚本生成的实现者派发文件。实现者只改任务声明路径，完成实现、Step 2 的受影响测试/检查与 Step 3 的写后自查（只查改动路径、受影响包和适用规则），**不逐任务运行全量门禁或全量测试，不得执行 `git commit`，不得派生审查者**；将实际命令结果、退出码和证据位置写入 `implementer-result.json`。主执行者核对 `git status --short --untracked-files=all` 与任务范围。
+2. **派发实现者。** 使用脚本生成的实现者派发文件。实现者只改任务声明路径，完成实现与 Step 2 的定向验证/检查；Step 3 先核对 Step 2 的结果，仅后续改动影响结果时才重跑，并完成改动路径、受影响包和适用规则的写后自查，**不逐任务运行全量门禁或全量测试，不得执行 `git commit`，不得派生审查者**；将实际命令结果、退出码和证据位置写入 `implementer-result.json`。主执行者核对 `git status --short --untracked-files=all` 与任务范围。
 3. **生成不可变候选。** 主执行者执行：
 
    ```sh

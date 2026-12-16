@@ -207,7 +207,7 @@ python -X utf8 openspec/scripts/sdd_candidate.py dispatch `
 
 `dispatch` 只从 `tasks.md` 提取完整 Task 块并填充提示模板，写入 `.superpowers/sdd/<change-name>/task-<TaskID>/dispatch-implementer.md` 或候选目录的 `dispatch-reviewer.md`。实现者把实际命令、退出码和证据位置填入同目录的 `implementer-result.json`；`record` 只回填 `复核候选`、`实现者` 和 `行为证据`，不修改 `复核者`、各绑定条款的复核结论与证据或勾选状态。复核者仍逐条独立填写判断。
 
-任务内 Step 2/3 只运行受影响测试、当前变更结构/落位检查及改动文件或包的适用规则，不逐任务运行 `run-gates.sh`、`run-workflow-gates.sh`、全量 `go vet ./...` 或全量测试。全部任务收敛后进入 `VERIFICATION`，才运行一次本地全量门禁总入口 `bash openspec/scripts/run-gates.sh`（它已包含工作流自检，不要再前置 `run-workflow-gates.sh`）；CI 按分项执行全量检查。
+任务内 Step 2 执行受影响测试或定向检查；Step 3 先核对 Step 2 的结果，仅后续改动影响时才重跑，并完成当前变更结构/落位检查及改动文件或包的适用规则，不逐任务运行 `run-gates.sh`、`run-workflow-gates.sh`、全量 `go vet ./...` 或全量测试。全部任务收敛后进入 `VERIFICATION`，才运行一次本地全量门禁总入口 `bash openspec/scripts/run-gates.sh`（它已包含工作流自检，不要再前置 `run-workflow-gates.sh`）；CI 按分项执行全量检查。
 
 #### Step 0：写前读规
 
@@ -346,7 +346,7 @@ go build ./...
 openspec validate <change-name> --strict
 ```
 
-`bash openspec/scripts/run-gates.sh` 是本地全量门禁总入口：先调用不依赖 Go 的 `run-workflow-gates.sh`（规则检测器自检、`check-workflow.py --self-test`、`openspec schema validate openspec-ddd-enterprise` 和候选工具单测），存在 `go.mod` 时再通过 `run-go-gates.sh` 追加 `lint-rules.sh`、`go run ./openspec/scripts/rulecheck` 与 `go vet ./...`；无 `go.mod` 时只完成工作流自检并明确跳过 Go。调用总入口后不得再单独前置 `run-workflow-gates.sh` 或 `run-go-gates.sh`；它们仅是 CI 分项或单独排查的子入口。CI 分项运行工作流自检、Go 门禁、`go test -race ./...` 与 `go build ./...`，并按本次 diff 用 `python openspec/scripts/check_changed_changes.py --base <base> --head <head>` 校验改动涉及的活动 OpenSpec 变更目录。逐任务只运行受影响测试、当前变更的结构/落位与改动路径或受影响包的适用规则，不运行全量门禁或全量测试；全量门禁只在批次收敛后的验收和 CI 执行。脚本可自动探测 Python；Windows 上请用 Git Bash 执行，必要时可显式设置 `PYTHON` 指向实际 Python 3.9+ 解释器。任务内检查失败阻断该任务的候选复核与提交；全量门禁失败阻断验收与归档。
+`bash openspec/scripts/run-gates.sh` 是本地全量门禁总入口：先调用不依赖 Go 的 `run-workflow-gates.sh`（规则检测器自检、`check-workflow.py --self-test`、`openspec schema validate openspec-ddd-enterprise` 和候选工具单测），存在 `go.mod` 时再通过 `run-go-gates.sh` 追加 `lint-rules.sh`、`go run ./openspec/scripts/rulecheck` 与 `go vet ./...`；无 `go.mod` 时只完成工作流自检并明确跳过 Go。调用总入口后不得再单独前置 `run-workflow-gates.sh` 或 `run-go-gates.sh`；它们仅是 CI 分项或单独排查的子入口。CI 分项运行工作流自检、Go 门禁、`go test -race ./...` 与 `go build ./...`，并按本次 diff 用 `python openspec/scripts/check_changed_changes.py --base <base> --head <head>` 校验改动涉及的活动 OpenSpec 变更目录。逐任务 Step 2 执行受影响测试或定向检查；Step 3 先核对 Step 2 结果，仅后续改动影响结果时才重跑，并完成当前变更的结构/落位与改动路径或受影响包的适用规则，不运行全量门禁或全量测试；全量门禁只在批次收敛后的验收和 CI 执行。脚本可自动探测 Python；Windows 上请用 Git Bash 执行，必要时可显式设置 `PYTHON` 指向实际 Python 3.9+ 解释器。任务内检查失败阻断该任务的候选复核与提交；全量门禁失败阻断验收与归档。
 
 验收通过并按需归档：
 
@@ -409,7 +409,7 @@ A：本仓库明确以未提交候选为审查对象，先提交再审查违反 
 A：测试只是行为证据。还必须有实现者与不同的独立复核者逐条规范证据、实际候选一致性，以及任务内受影响测试、路径与规则的检查结果；全量门禁在批次收敛后的验收与 CI 核对。规范复核不能由测试或自检替代。
 
 **Q：任务中要先跑 `run-workflow-gates.sh`，再跑 `run-gates.sh` 吗？**
-A：不需要。`run-gates.sh` 已调用 `run-workflow-gates.sh`；本地全量门禁只运行总入口一次。CI 有意拆开调用两个子入口。逐任务不运行这两个全量入口，只运行受影响测试、当前变更结构/落位及改动路径或受影响包的适用规则；全量门禁只在批次收敛后的 `VERIFICATION` 与 CI 执行。
+A：不需要。`run-gates.sh` 已调用 `run-workflow-gates.sh`；本地全量门禁只运行总入口一次。CI 有意拆开调用两个子入口。逐任务不运行这两个全量入口：Step 2 执行受影响测试或定向检查，Step 3 先核对结果、仅后续改动影响结果时才重跑，并完成结构/落位及改动路径或受影响包的适用规则检查；全量门禁只在批次收敛后的 `VERIFICATION` 与 CI 执行。
 
 **Q：生成候选后我修了一个小问题，旧复核还能用吗？**  
 A：不能。候选标识是内容相关的 `tree:<sha>`，任何实现文件改动都会产生新标识，必须重新 snapshot、重新复审受影响内容。

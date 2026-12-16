@@ -20,7 +20,7 @@
 >
 > **批量收敛**：编码与调试期间集中收集问题，按依赖顺序一次性修复；严禁每改一个问题就触发一次正式验收。
 >
-> **检查分层**：Step 2/3 只运行受影响测试、当前变更的结构/落位检查及改动文件或包的适用规则，不逐任务运行全量门禁或全量测试。批次收敛后进入 `VERIFICATION`，运行一次本地全量门禁总入口 `bash openspec/scripts/run-gates.sh`（它已包含工作流自检，不要再前置 `run-workflow-gates.sh`）；CI 按分项执行全量检查。任务内检查失败阻断该任务候选复核与提交；全量门禁失败阻断验收。Task 块必须自带 Step 2/3 的检查范围，不能只依赖本页说明。
+> **检查分层**：Step 2 执行受影响测试或定向检查；Step 3 先核对 Step 2 的结果，仅后续改动影响结果时才重跑，并完成改动路径的结构/落位与适用静态规则检查。不逐任务运行全量门禁或全量测试。批次收敛后进入 `VERIFICATION`，运行一次本地全量门禁总入口 `bash openspec/scripts/run-gates.sh`（它已包含工作流自检，不要再前置 `run-workflow-gates.sh`）；CI 按分项执行全量检查。任务内检查失败阻断该任务候选复核与提交；全量门禁失败阻断验收。Task 块必须自带 Step 2/3 的检查范围，不能只依赖本页说明。
 >
 > **变更类型**：变更创建时在 `.openspec.yaml` 记录 `x-change-type`，取 `code`、`governance`、`docs`；`tasks.md` 不重复声明。代码变更在验收时必须有 `acceptance.md`；仅需静态核对的治理/文档变更在 `## 验证` 记录结论，不建报告；修改工作流等可执行行为、需要运行用例的治理/文档变更同样按验收规范使用 `acceptance.md`，`## 验证` 只写「验证：见 acceptance.md」。Step 0 按类型读取：代码任务读 `IMPLEMENTATION` 白名单；治理/文档任务读「其他」阶段。
 >
@@ -67,12 +67,12 @@
 - [ ] **Step 1: 实现**
   <!-- 文件、签名、关键选择；不贴完整函数体 -->
 - [ ] **Step 2: 定向验证**
-  <!-- 行为验证写进程内单元测试名、输入、必要的依赖替身和适用的断言。仅需静态核对时列出适用的检查。Run 只列本任务受影响范围的定向测试或检查，不写全量门禁或全仓测试。使用 Superpowers 时按所选工具的测试步骤执行。 -->
+  <!-- 行为验证写进程内单元测试名、输入、必要的依赖替身和适用的断言。仅需静态核对时列出适用的检查。Run 只列本任务受影响范围的定向测试或检查，不写全量门禁或全仓测试；结构检查会拒绝 `go test ./...`、`go vet ./...`、`run-gates.sh`、`run-workflow-gates.sh` 等全量命令。使用 Superpowers 时按所选工具的测试步骤执行。 -->
   Run: `<!-- 适用的测试或检查命令 -->`
   Expected: <!-- 该命令应验证的具体结果 -->
   失败即修复并重跑；通过后进入 Step 3。本步骤不触发正式验收。
 - [ ] **Step 3: 写后检查与独立规范复核**
-  - 实现者用 `git status --short --untracked-files=all` 对照任务基线核对实际改动（含未跟踪文件），区分手写与生成物；**只运行受本任务影响的定向检查**：Step 2 的受影响测试或检查，改动路径的结构/落位核对（用 `python openspec/scripts/check-workflow.py --change-dir` 指向当前变更目录，`changeRoot` 由 `openspec status --change 变更名 --json` 取得），以及改动文件或受影响包的适用静态规则（如适用的 `gofmt -l <改动文件>`、`go vet ./<受影响包>/...` 或规则命令）；失败即修复后重跑。**不逐任务运行全量门禁**（`bash openspec/scripts/run-workflow-gates.sh`、`bash openspec/scripts/run-gates.sh`、`go vet ./...`）或全量测试；本地全量门禁只在批次收敛后的 `VERIFICATION` 运行一次 `bash openspec/scripts/run-gates.sh`，CI 按分项执行全量检查。未配置、未运行或无法在任务内定向的检查不得写成通过，并应说明留待全量验收。
+  - 实现者用 `git status --short --untracked-files=all` 对照任务基线核对实际改动（含未跟踪文件），区分手写与生成物；**先核对 Step 2 的定向测试或检查结果仍适用且与实际改动一致，只有后续改动影响结果时才重跑该项，不无条件重复执行**。随后只做改动路径的结构/落位核对（用 `python openspec/scripts/check-workflow.py --change-dir` 指向当前变更目录，`changeRoot` 由 `openspec status --change 变更名 --json` 取得），以及改动文件或受影响包的适用静态规则（如适用的 `gofmt -l <改动文件>`、`go vet ./<受影响包>/...` 或规则命令）；失败即修复并只重跑受影响的检查。**不逐任务运行全量门禁**（`bash openspec/scripts/run-workflow-gates.sh`、`bash openspec/scripts/run-gates.sh`、`go vet ./...`）或全量测试；本地全量门禁只在批次收敛后的 `VERIFICATION` 运行一次 `bash openspec/scripts/run-gates.sh`，CI 按分项执行全量检查。未配置、未运行或无法在任务内定向的检查不得写成通过，并应说明留待全量验收。
   - 批次收敛后的全量验收或 CI 运行 `go run ./openspec/scripts/rulecheck`；它已跨平台处理换行并对修改文件做 gofmt 比较，不得只看某个格式化命令的退出码；若输出任何发现，先修复再复核。
   - 主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir <changeDir> --task <TaskID>`，记录返回的 `tree:<sha>`、manifest、审查包与候选文件快照目录。候选只包含本任务 `Files` 的修改、新增（含未跟踪）和删除，不修改真实 index/HEAD。随后运行 `python -X utf8 openspec/scripts/sdd_candidate.py record --change-dir <changeDir> --task <TaskID> --manifest <候选目录>/manifest.json`，从 manifest 和 `implementer-result.json` 自动回填 `复核候选`、`实现者` 与 `行为证据`（命令、退出码、证据位置）；不写 `复核者`、规范证据表结论/证据或勾选状态。
   - 主执行者运行 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir <changeDir> --task <TaskID> --role reviewer --manifest <候选目录>/manifest.json` 生成 `dispatch-reviewer.md`，再派发 fresh、非实现者审查者；生成件已含完整任务块、候选 ID、manifest、审查包和候选文件快照路径。审查者本人读取 `.agents/rules/` 中适用的规范原文，逐条对照「规范条款」并按下表填写每个叶子条款的结论、文件位置或证据。实现者自检不能替代；审查对象不是提交区间，不要求先提交；复核判断不由脚本代填。

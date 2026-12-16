@@ -55,6 +55,12 @@ NO_TEST_FILE_RE = re.compile(
 REVIEW_RE = re.compile(r"^## Review Focus[ \t]*\r?\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 RUN_RE = re.compile(r"^\s*Run:\s*`([^`]+)`", re.MULTILINE)
 CODESPAN_RE = re.compile(r"`([^`]+)`")
+FULL_GATE_SCRIPT_RE = re.compile(
+    r"(?<![\w.-])(?:run-gates|run-workflow-gates|run-go-gates)\.sh\b",
+    re.IGNORECASE,
+)
+FULL_GO_SCOPE_RE = re.compile(r"""(?:^|[\s"'=;(])\./\.\.\.(?=$|[\s"';&|)])""")
+GO_FULL_CHECK_RE = re.compile(r"\bgo(?:\.exe)?\s+(?:test|vet|build)\b")
 CLAUSES_RE = re.compile(
     r"^[ \t]*\*\*规范条款：\*\*[ \t]*\r?\n(.*?)(?=^[ \t]*\*\*Interfaces:\*\*|\Z)",
     re.MULTILINE | re.DOTALL,
@@ -370,6 +376,14 @@ def strip_comments(text: str) -> str:
 
 def verification_points_to_acceptance(body: str) -> bool:
     return bool(ACCEPTANCE_DIRECTIVE_RE.search(body))
+
+
+def full_scope_command_reason(command: str) -> Optional[str]:
+    if FULL_GATE_SCRIPT_RE.search(command):
+        return "全量门禁脚本"
+    if GO_FULL_CHECK_RE.search(command) and FULL_GO_SCOPE_RE.search(command):
+        return "Go 全量检查"
+    return None
 
 
 def get_change_type(directory: Path) -> str:
@@ -1407,6 +1421,12 @@ def test_plan_format(
                 command = re.sub(r"<!--.*?-->", "", command, flags=re.DOTALL).strip()
                 if command and not re.search(r"[<>]", command):
                     concrete = True
+                    reason = full_scope_command_reason(command)
+                    if reason:
+                        failures.append(
+                            f"Task {task_id} Run: must be task-scoped; "
+                            f"full-suite verification ({reason}) belongs to VERIFICATION/CI: {command!r}"
+                        )
             if not concrete:
                 failures.append(f"Task {task_id} Run: command is still a placeholder.")
 
@@ -1612,7 +1632,7 @@ def selftest_plan(
   - 按 IMPLEMENTATION 读取《项目规范》《代码规范》。
 - [{box}] **Step 1: 实现**
 - [{box}] **Step 2: 定向验证**
-  Run: `go test ./...`
+  Run: `go test ./internal/module/example -run TestExample`
   Expected: 通过
 - [{box}] **Step 3: 写后检查与独立规范复核**
   - 主执行者派发非实现者审查者，对照条款逐条复核。
@@ -1621,7 +1641,7 @@ def selftest_plan(
   git add file.go
   git commit -m "示例"
   ```
-- **行为证据**：命令 `go test ./...`；结果 通过。
+- **行为证据**：命令 `go test ./internal/module/example -run TestExample`；退出码 0；证据位置 `internal/module/example/service_test.go:10`。
 - **规范证据**：
   - 实现者：`{implementer}`
   - 复核者：`{reviewer}`
@@ -1759,8 +1779,50 @@ def run_self_test() -> int:
         ("代码规范 §3.1.1", "通过", "示例.go:10 导出说明与行为一致"),
         ("代码规范 §3.1.6", "通过", "示例.go:16 字段约束已说明"),
     ]
+
+    def with_run(command: str) -> str:
+        return selftest_plan("v3", clauses, rows, True).replace(
+            "go test ./internal/module/example -run TestExample", command
+        )
+
     cases = [
         ("valid v3 checked", selftest_plan("v3", clauses, rows, True), [], True),
+        (
+            "full go test rejected",
+            with_run("go test ./..."),
+            ["full-suite verification"],
+            False,
+        ),
+        (
+            "full go test -race rejected",
+            with_run("go test -race ./... -run TestExample"),
+            ["full-suite verification"],
+            False,
+        ),
+        (
+            "full go vet rejected",
+            with_run("go vet ./..."),
+            ["full-suite verification"],
+            False,
+        ),
+        (
+            "full gate wrapper rejected",
+            with_run("bash openspec/scripts/run-gates.sh"),
+            ["full-suite verification"],
+            False,
+        ),
+        (
+            "sequential workflow gate rejected",
+            with_run("bash openspec/scripts/run-workflow-gates.sh && bash openspec/scripts/run-gates.sh"),
+            ["full-suite verification"],
+            False,
+        ),
+        (
+            "scoped package pattern accepted",
+            with_run("go test ./internal/module/example/... -run TestExample"),
+            [],
+            True,
+        ),
         (
             "group clause rejected",
             selftest_plan("v3", ["代码规范 §3.1"], [("代码规范 §3.1", "通过", "示例")], True),

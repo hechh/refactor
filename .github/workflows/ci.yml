@@ -23,7 +23,7 @@ jobs:
       - name: 安装 OpenSpec CLI
         run: npm install --global @fission-ai/openspec@2.2.0
 
-      # CI 有意分项调用子入口；不要改调 run-gates.sh，否则会与下方 Go 业务门禁重复工作流自检。
+      # CI 有意分项调用子入口；不要把上方工作流自检改调 run-gates.sh，否则总入口会在存在 go.mod 时再次执行下方已安排的 Go 业务门禁。
       # 工作流自检只依赖 Python 与 OpenSpec CLI，不依赖业务仓库的 go.mod。
       - name: 工作流自检
         run: bash openspec/scripts/run-workflow-gates.sh
