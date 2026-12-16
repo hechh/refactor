@@ -369,25 +369,25 @@
 
 **依赖与前置条件：** 依赖 1.3 的相应持久化事实。Q-13 不阻塞事务强制审计及自动止损先提交；未确认的快照保留和补记不作默认承诺。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.1 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 生产绑定主写端行锁与当前读；业务读写使用同事务，不持有进程锁调用外部服务。准备替身注入版本冲突、提交未知和审计失败，禁止未知提交自动重试。
   - 测试核对锁→重读→业务变更→审计→提交或回滚；对自动止损验证提交/审计顺序与失败副作用。安排租户事务调用基线，只报告进程内观测。 首次登录建号的留痕按 BR-18 随对应状态写入，不把凭证或原始身份声明写入快照。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -count=1 -run '^Test_(WithTenantTx|AppendAudit)_' ./internal/module/admin`
   Expected: 成功关联同一事务；人工审计失败整次回滚，自动止损结果保留，提交不确定不再写；不冒充已验证 MySQL 锁。
   Run: `go test -mod=readonly -run '^$' -bench '^Benchmark_WithTenantTx$' -benchmem ./internal/module/admin`
   Expected: 记录事务替身和运行环境的开销，不外推生产容量。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/store.go internal/module/admin/store_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.1` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.1` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -396,28 +396,39 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -count=1 -run '^Test_(WithTenantTx|AppendAudit)_' ./internal/module/admin`；退出码 0；证据位置 `internal/module/admin/store_test.go:280 Test_WithTenantTx_AuthoritativeSnapshotReReadsAfterLock：锁后当前读，调用序列 begin-write、lock、snapshot、commit`、`internal/module/admin/store_test.go:317 Test_WithTenantTx_ManualMutationCommitsWithAudit：业务变更与含操作人、动作、目标、前后快照和时间的审计同事务提交`、`internal/module/admin/store_test.go:358 Test_WithTenantTx_AuditFailureRollsBackState：人工审计失败整笔回滚、状态不变且无成功审计`、`internal/module/admin/store_test.go:393、422：Test_WithTenantTx_ManualWriteRequiresAudit 与 Test_WithTenantTx_AutoStopLossCommitIndependentOfAudit 验证人工写入强制审计、自动止损先提交且后续审计失败不回滚已提交状态`、`internal/module/admin/store_test.go:475、541：Test_WithTenantTx_CommitUnknownIsNotRetried 与 Test_WithTenantTx_VersionConflictRejectedWithoutRetry 验证提交未知与版本冲突均不重试且不再写`、`internal/module/admin/store_test.go:582、645、680、716、797：前置失败、错误合并、panic 回滚、只读快照一致性、取消上下文`、`internal/module/admin/store_test.go:820、970：审计字段与敏感快照校验、事务外拒绝、受控时间`、`internal/module/admin/store_test.go:1021 Test_WithTenantTx_GormAdapterUsesSQLiteInProcess 与 :1109 Test_WithTenantTx_SQLDateTimeBoundary：DATETIME(6) 严格 schema 的 SQLite 冒烟、全表微秒与 NULL 读写、整数错绑拒绝、dbTime 解析 time.Time、MySQL 文本与 SQLite 文本`、`internal/module/admin/store.go:49、57、68 dbTime Value/Scan；:117 起本地持久化行 DTO；:859 LockTenant、:882 ReadAuthoritative、:968 AppendAudit 均经 dbTime 边界转换`、`.superpowers/sdd/gin-admin-backend/task-2.1/test-output.txt：16 个顶层测试、42 个子测试 PASS，0 FAIL、0 SKIP，退出码 0`。
+- **行为证据**：命令 `go test -mod=readonly -run '^$' -bench '^Benchmark_WithTenantTx$' -benchmem ./internal/module/admin`；退出码 0；证据位置 `internal/module/admin/store_test.go:1576 Benchmark_WithTenantTx：预热后 ResetTimer、b.ReportAllocs，回调断言快照租户，事务替身关闭调用记录避免记录本身增长，并报告 gomaxprocs 与 cpus`、`.superpowers/sdd/gin-admin-backend/task-2.1/benchmark-output.txt：Benchmark_WithTenantTx-28 1000000 次 1065 ns/op、28.00 cpus、28.00 gomaxprocs、1984 B/op、17 allocs/op；Go go1.27.4 windows/amd64；Intel(R) Core(TM) i7-14700F；仅记录进程内替身与环境开销，不外推 MySQL 行锁或生产容量`、`.superpowers/sdd/gin-admin-backend/task-2.1/environment.txt：Windows 11 家庭版 10.0.22631 64 位；i7-14700F 20 核 28 逻辑处理器；HypervisorPresent=True；未检测到容器环境标记或容器文件（环境变量 0 个，C:/.dockerenv 与 C:/run/.containerenv 不存在，WSL 变量为空）；共享机器未验证`。
+- **行为证据**：命令 `gofmt -l internal/module/admin/store.go internal/module/admin/store_test.go`；退出码 0；证据位置 `两个手写 Go 文件均无列出路径，gofmt 检查通过`。
+- **行为证据**：命令 `go vet ./internal/module/admin`；退出码 0；证据位置 `受影响包静态检查通过，无诊断输出`。
+- **行为证据**：命令 `go test -mod=readonly -count=1 ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.1/package-test-output.txt：受影响包全部测试通过，输出 ok platform-admin/internal/module/admin`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `rulecheck: 通过；导出声明文档注释、结构体字段注释与 gofmt 检查通过`。
+- **行为证据**：命令 `openspec status --change gin-admin-backend --json`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.1/openspec-status.json：changeRoot 为 E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend，与派发资料一致`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.1/workflow-check.txt：使用 DSH bundled Python 3.12.14 运行，输出 Workflow structure check: OK；注明 Implementation anchors not checked，不构成验收或独立复核`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend --task 2.1 --base f8bcbde527180b5be4c580f47996847f67cf32ab --id-only`；退出码 0；证据位置 `使用 DSH bundled Python 3.12.14 运行；定向验证前后各运行一次 --id-only，均输出 tree:e17c35b5f4a6c32d0c1f2d32e90465a6244ccfb8；固定 base 为 f8bcbde527180b5be4c580f47996847f67cf32ab`。
+- **行为证据**：命令 `git status --short --untracked-files=all`；退出码 0；证据位置 `显示 M openspec/changes/gin-admin-backend/tasks.md（主执行者上一轮已写入的复核记录，本实现者未触碰）以及 ?? internal/module/admin/store.go、?? internal/module/admin/store_test.go；本实现者未暂存、未提交、未勾选`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-2-1`
+  - 复核者：`review-2-1`
+  - 复核候选：`tree:e17c35b5f4a6c32d0c1f2d32e90465a6244ccfb8`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.4.8 | 待复核 | - |
-  | 项目规范 §3.4.9 | 待复核 | - |
-  | 项目规范 §4.3 | 待复核 | - |
-  | 代码规范 §6.2.1 | 待复核 | - |
-  | 代码规范 §6.6.5 | 待复核 | - |
-  | 代码规范 §8.1.3 | 待复核 | - |
-  | 代码规范 §8.1.5 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 代码规范 §10.1.2 | 待复核 | - |
-  | 测试规范 §4.2.3 | 待复核 | - |
-  | 测试规范 §4.3 | 待复核 | - |
-  | 测试规范 §5.2 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.4 | 通过 | `store.go:47-114` dbTime、`116-392` 本地 DTO、`859-974` 全部权威读写经转换；`store_test.go:1109-1370` 覆盖微秒精度/NULL/整数错绑，`:1460-1573` SQLite 严格 DATETIME(6) 校验 |
+  | 项目规范 §3.4.8 | 通过 | 只在 `internal/module/admin` 的 `store.go`/`store_test.go`；同包测试、无跨模块私有实现、无 init；导入范围合规 |
+  | 项目规范 §3.4.9 | 通过 | 权威事务、快照、审计与本地行 DTO 都留在 admin 业务模块，未放入 framework/shared |
+  | 项目规范 §4.3 | 通过 | 无绝对禁线命中；未改生成物/迁移、未造同义 Req/Rsp、无密钥/跨模块表访问 |
+  | 代码规范 §6.2.1 | 通过 | 仅 `store.go:498,566,628` 的 `_ = backend.Rollback(...)` 有中文原因注释，无其他吞错 |
+  | 代码规范 §6.6.5 | 通过 | 无自动重试；提交错误 `errors.Join(errCommitOutcomeUnknown, commitErr)` 保留原因（`store.go:525-530`）；测试断言回调/begin/commit 次数 |
+  | 代码规范 §8.1.3 | 通过 | 所有 I/O 入口以 ctx 首参（`store.go` 事务/读取/锁入口），context 不存结构体 |
+  | 代码规范 §8.1.5 | 通过 | 回滚 defer 覆盖早返/panic（`store.go:492-499,560-567,622-629`），finished 前置；成功/失败路径未退化 |
+  | 代码规范 §9.3 | 通过 | 查询参数化、表名/排序来自常量；dbTime 不引入拼接或密钥 |
+  | 代码规范 §10.1.2 | 通过 | 接口由消费方 admin 定义且只声明实际使用方法；新增 DTO/转换函数为包内私有，不引入多余接口 |
+  | 测试规范 §4.2.3 | 通过（边界） | 版本冲突/提交未知/审计失败由替身注入，真实 withTenantTx 执行；SQLite 冒烟明确不证明 MySQL 行锁/隔离 |
+  | 测试规范 §4.3 | 通过 | b.N/预热/ResetTimer/ReportAllocs/GOMAXPROCS/CPU 已有；`environment.txt` 补全容器检查（无容器标记）及共享机器未验证说明 |
+  | 测试规范 §5.2 | 通过 | 仅进程内 fake 与内存 sqliteadapter（`store_test.go:1372-1397`），不连真实外部；夹具为合成数据 |
+  | 测试规范 §5.3 | 通过 | got/want 断言、拒绝场景无写入/无提交断言，helper 标 t.Helper；新子测试名含 `[BR-xx/AC-xx]` |
+
+- **复核结论**：`review-2-1` 第 1 轮复审通过；DATETIME(6)/Unix 微秒 SQL 边界转换和 benchmark 环境缺项已解决，真实 MySQL 锁/隔离与生产容量仍属 EV-03 未验证边界。
 
 ### Task 2.2: 实现账号资格、资料与任职变更用例
 
