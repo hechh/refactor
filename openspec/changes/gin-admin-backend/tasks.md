@@ -546,23 +546,23 @@
 
 **依赖与前置条件：** 2.1 就绪。用替身先验证关闭与推进代次。Q-11 的可信生产证据没有确认时不接通自动开放；Q-09 只影响如何证明 OAuth 认证已跨过切换边界，不允许用换 Nonce 代替。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.3 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 匹配已校验防重放结果与 MySQL 代次；为服务入口、读快照和提交前重验提供同一规则。持久化未知切换的关闭边界，拒绝旧代次会话、旧签发声明和已入站的旧请求。 不把重新连通、Ping、空库标记或旧代次证明当作占用成功；替身必须能表示判据未知。
   - 模拟旧端状态、部分实例就绪、已切换但未核验资格、重入网及全证据有效；用屏障在受保护读/写、登录和刷新检查之间推进代次，断言落地副作用。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(Admit|RequireFence|RecoverSecurity)_' ./internal/module/admin`
   Expected: 断开或证据不全无业务放行；代次越过旧请求被拒，证据完整才可受理新登录；不依赖真实 Redis 拓扑。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/security.go internal/module/admin/security_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.3` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.3` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -571,28 +571,38 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -race -count=10 -run '^Test_(Admit|RequireFence|RecoverSecurity)_' ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.3/test-output.txt：退出码 0；16 个顶层测试各 10 次共 160 个顶层 PASS，含子测试共 700 个 PASS，0 FAIL，0 SKIP；CGO_ENABLED=1 且 PATH 含 D:/TDM-GCC-64/bin`、`internal/module/admin/security_test.go:627 Test_Admit_RejectsMalformedOrExpiredReceipts：[BR-19/AC-50] 作用域/Nonce/到期时间/写端证据缺失与到期边界拒绝，无栅栏、无提交`、`internal/module/admin/security_test.go:663 Test_Admit_MatchesMySQLGenerationAndIssuesServerFence：[BR-19/AC-50] 未关闭代次匹配签发只读栅栏；[BR-19/AC-52] 已关闭代次证据完整才签发当前代次栅栏`、`internal/module/admin/security_test.go:705 Test_Admit_UnknownWriterGenerationClosesGateAndRejects：[BR-19/AC-51] 写端代次不一致拒绝并持久化推进关闭代次、围栏旧证据；[BR-19/AC-50] 空账本上的不匹配不当作占用成功`、`internal/module/admin/security_test.go:761 Test_Admit_RequiresCurrentGenerationRecoveryEvidenceWhenClosed：[BR-19/AC-52] 写端缺失/旧代次、实例旧代次、未拒绝旧凭证、不能重新核验资格、无接流量实例、旧证据或空证据均拒绝；完整证据才允许`、`internal/module/admin/security_test.go:853 Test_RequireFence_MatchesTenantAndCurrentGeneration：[BR-19/AC-50] 同租户同代次同边界通过，缺栅栏/快照或状态不唯一拒绝；[BR-19/AC-51] 旧代次/跨租户/边界不同拒绝`、`internal/module/admin/security_test.go:912 Test_RequireFence_BarrierGenerationAdvanceInvalidatesInFlightBoundaries：[BR-19/AC-50] 屏障推进代次后受保护读、受保护写、登录与刷新检查均拒绝旧栅栏/旧会话且无副作用`、`internal/module/admin/security_test.go:1003 Test_RequireFence_RejectsOldSessionsAndOldLoginDeclarations：[BR-19/AC-51] 旧代次会话、切换前 OAuth 时间的登录声明被拒；[BR-19/AC-52] 提交重验证据不全拒绝；未关闭时按正常规则`、`internal/module/admin/security_test.go:1074 Test_RecoverSecurity_RequiresCompleteCurrentGenerationEvidence：[BR-19/AC-52] 写端缺失/旧代次、实例旧代次、未拒绝旧凭证、不能重新核验、无接流量实例等每种不完整保持关闭并告警；全证据匹配才开放`、`internal/module/admin/security_test.go:1185 Test_RecoverSecurity_RejectsIncompleteOrMalformedProof：[BR-19/AC-52] 未注入证据源、证据源报错、少返回已声明实例、返回未请求/重复主体、观测时间非法/未声明类型均保持关闭并告警且不写证据`、`internal/module/admin/security_test.go:1291 Test_RecoverSecurity_OpensNewLoginOnlyAfterAllInstancesRejoin：[BR-19/AC-52] 旧端状态→部分实例就绪→资格核验不全→全部实例重入当前代次证据完整后开放；随后边界验证新声明可受理、旧声明/旧会话/旧栅栏/旧写端证明被拒`、`internal/module/admin/security_test.go:1396 Test_RecoverSecurity_StaleProbeCannotCrossClosure：恢复探测期间新关闭推进代次时旧观测不覆盖新代次证据也不开放`、`internal/module/admin/security_test.go:1460 Test_RecoverSecurity_ConcurrentCloseAdvancesGenerationOnce：锁前屏障使两个关闭调用同时到达，仅一次推进代次`、`internal/module/admin/security_test.go:1522 Test_RecoverSecurity_ReplacesEvidenceWithGivenSubjectSet：恢复观测替换当前入网证据，集合外旧实例被移除`、`internal/module/admin/security_test.go:1559 Test_RecoverSecurity_NoClosureKeepsNormalRules：从未关闭按正常规则，不要求证据、不写库`、`internal/module/admin/security_test.go:1584 Test_RecoverSecurity_RejectsInvalidSubjectSet：空集合、重复、未声明类型、空白或超长主体标识在调用证据源前被拒`、`internal/module/admin/security_test.go:1630 Test_RecoverSecurity_SQLitePersistence：进程内 SQLite 验证状态/证据插入更新、重复恢复不重复、创建时间保留、过期期望不推进、集合外证据删除与围栏`。
+- **行为证据**：命令 `go test -mod=readonly -count=1 ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.3/package-test-output.txt：ok platform-admin/internal/module/admin；受影响包既有与新增测试全部通过`。
+- **行为证据**：命令 `go vet -mod=readonly ./internal/module/admin`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.3/vet-output.txt：无诊断输出`。
+- **行为证据**：命令 `gofmt -l internal/module/admin/security.go internal/module/admin/security_test.go`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.3/gofmt-output.txt：空输出，两个手写 Go 文件均无列出路径`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.3/rulecheck-output.txt：rulecheck: 通过（修复导出测试方法文档注释后）`。
+- **行为证据**：命令 `openspec status --change gin-admin-backend --json`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.3/openspec-status.json：changeRoot 为 E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend，与派发资料一致`。
+- **行为证据**：命令 `wsl.exe -d Ubuntu -- bash -lc 'export GIT_DIR=/mnt/e/project/src/refactor/.git/worktrees/refactor-gin-admin-backend GIT_WORK_TREE=/mnt/e/project/src/refactor-gin-admin-backend GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=true; cd /mnt/e/project/src/refactor-gin-admin-backend && python3 -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir openspec/changes/gin-admin-backend --task 2.3 --base 92fbc29a0c96859d950c9040ccb3b5af575b45ab --id-only'`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.3/snapshot-before.txt：tree:13f228179d2048fa8f95b28ca13841ebdec80034`、`.superpowers/sdd/gin-admin-backend/task-2.3/snapshot-after.txt：tree:13f228179d2048fa8f95b28ca13841ebdec80034；定向验证前后 ID 一致`。
+- **行为证据**：命令 `wsl.exe -d Ubuntu -- bash -lc 'export GIT_DIR=/mnt/e/project/src/refactor/.git/worktrees/refactor-gin-admin-backend GIT_WORK_TREE=/mnt/e/project/src/refactor-gin-admin-backend GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=true; cd /mnt/e/project/src/refactor-gin-admin-backend && python3 -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend'`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.3/workflow-check.txt：Workflow structure check: OK；Implementation anchors not checked（不构成验收或独立复核）`。
+- **行为证据**：命令 `git status --short --untracked-files=all`；退出码 0；证据位置 `.superpowers/sdd/gin-admin-backend/task-2.3/git-status.txt：仅 ?? internal/module/admin/security.go 与 ?? internal/module/admin/security_test.go；未暂存、未提交`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-2-3`
+  - 复核者：`review-2-3`
+  - 复核候选：`tree:13f228179d2048fa8f95b28ca13841ebdec80034`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.4.8 | 待复核 | - |
-  | 项目规范 §3.4.9 | 待复核 | - |
-  | 项目规范 §3.4.10 | 待复核 | - |
-  | 项目规范 §3.7.15 | 待复核 | - |
-  | 代码规范 §8.1.3 | 待复核 | - |
-  | 代码规范 §9.2.1 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 代码规范 §10.1.2 | 待复核 | - |
-  | 测试规范 §4.2.1 | 待复核 | - |
-  | 测试规范 §4.2.2 | 待复核 | - |
-  | 测试规范 §4.2.5 | 待复核 | - |
-  | 测试规范 §5.2 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.4 | 通过 | `security.go:77-86` 模块内定义 ISecurityEvidence，事务与 SQL 原语留模块私有（`:812-916`）；仅测试侧替身（`security_test.go:112-355`），无跨模块表键访问 |
+  | 项目规范 §3.4.8 | 通过 | 仅同包 `security.go`/`security_test.go` 两文件；业务规则、状态与私有 SQL 全在 admin（`security.go:190-252,363-421,429-489,620-724,812-916`） |
+  | 项目规范 §3.4.9 | 通过 | 安全代次、关闭边界、旧凭证拒绝和恢复裁决均归 admin（`security.go:3-6,88-110,187-252,363-421,429-489,620-724`）；framework 只传不透明栅栏 |
+  | 项目规范 §3.4.10 | 通过 | `SecurityFence` 字段不导出（`:63-69`），ISecurityEvidence 由模块定义；框架不读 admin 安全表/内部证据模型 |
+  | 项目规范 §3.7.15 | 通过 | SecurityReceipt/SecurityFence 为 admin 边界类型，ISecurityEvidence 为模块自有端口，安全代次与恢复规则未移入 framework |
+  | 代码规范 §8.1.3 | 通过 | 事务/I/O 入口 Admit（`:190-251`）、CloseSecurity（`:432-489`）、RecoverSecurity（`:624-724`）、SQL 原语（`:815-916`）均 ctx 首参，context 不入结构体 |
+  | 代码规范 §9.2.1 | 通过 | 生产代码无共享可变状态；测试替身用 Mutex/atomic/channel 保护共享状态（`security_test.go:36-130,291-299,922-975`）；-race -count=10 通过 |
+  | 代码规范 §9.3 | 通过 | 先校验状态/回执/主体 ID/恢复集合/证据观测（`security.go:145-185,423-427,539-618`）；SQL 全参数化并租户限定（`:833-914`），无硬编码密钥/拼接 |
+  | 代码规范 §10.1.2 | 通过 | ISecurityEvidence 仅 Prove（`:77-86`），ISecurityStateWriter 仅实际调用的 4 个写原语（`:798-810`）；同包实现且编译期断言 |
+  | 测试规范 §4.2.1 | 通过 | 并发窗口用 goroutine+channel 屏障（`security_test.go:910-999,1394-1518`）；未用 Sleep 猜时序，5 秒仅超时保护 |
+  | 测试规范 §4.2.2 | 通过 | 拒绝无栅栏/无提交（`security_test.go:627-659,761-850`），旧栅栏/会话/声明在读写/登录/刷新被拒且无副作用（`:912-1070`），并发关闭仅推进一次（`:1460-1518`） |
+  | 测试规范 §4.2.5 | 通过 | 独立复跑指定 `-race -count=10` 退出 0：16 顶层×10 共 160 PASS，含子测试 700 PASS，0 FAIL/SKIP；测试替身与 SQLite 均进程内，不证明真实 Redis/MySQL 拓扑或 EV-03 |
+  | 测试规范 §5.2 | 通过 | 只替换租户事务开启器、部署证据输入和时钟（`security_test.go:112-355`）；SQLite 往返（`:1628-1768`）为内存适配器；保留被测入口，无真实外部服务 |
+  | 测试规范 §5.3 | 通过 | 断言 *uerror.UError 错误码、状态/计数/时间/栅栏具体值（`security_test.go:600-614`）；got/want 失败信息；helper 使用 t.Helper |
+
+- **复核结论**：`review-2-3` 独立复核通过；14 条绑定条款全部通过，安全代次/关闭边界/全部实例恢复证据与失败无副作用证据完整；真实 Redis/MySQL、HTTP 接入与 EV-03 留后续。
 
 ### Task 2.4: 实现声明消费、双 Token 轮换与会话查验
 
