@@ -1,0 +1,4 @@
+schema: openspec-ddd-enterprise
+created: 2026-12-16
+skip_specs: true
+x-change-type: code

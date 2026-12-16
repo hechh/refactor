@@ -1,0 +1,1555 @@
+# Gin 管理后台任务清单
+
+<!-- plan-format: v3 -->
+<!-- sdd-candidate-format: tree -->
+
+> 需求与验收场景见 [需求基线](01-requirements-baseline.md)，实现边界和文件落位见 [技术设计](design.md)。本清单只规划实施；须由用户明确启动 `/opsx:apply` 后才执行。
+> 阶段顺序用于排依赖，不是整阶段冻结门。下游只等待实际消费的接口或已确认分支；命中 `Q-08`～`Q-13` 时按任务的前置条件处理，不默认补写外部行为。若一个未决分支导致同一任务无法完整提交，先独立复核调整任务边界；不得以不完整候选或未验证分支勾选完成。
+> 用 `/subagent-driven-development` 执行时先加载本仓库 OpenSpec SDD 适配；主执行者固定每个候选的实际基线，按依赖顺序提交。共享 `go.mod` / `go.sum` 的任务禁止并发写；任何重基或内容变化使旧候选结果失效。实施证据回填本清单，`.superpowers/sdd/` 仅放 Git 忽略的过程草稿。
+
+## Review Focus
+
+- `K-01`、`EV-01`：两套飞书应用是否同租户同开发主体且允许读取可裁决字段；不以 `open_id`、BFF 自报、单次成功查询或合成样例证明任职归属（1.4、2.2、3.4、3.7）。
+- `K-02`、`EV-02`：真实代理若改变请求视图，或写已提交但回复丢失，BFF 不得将不可信结果误当成 `TOKEN_EXPIRED`；真实入口的隔离、证书轮换与停机须另证（2.4、3.1、3.3、3.6、3.7）。
+- `K-03`、`EV-03`：通讯录局部限流、旧通知及部署排队会消耗撤权预算；逾期只按基线拒绝，不伪造离职或跳过未完成复核（1.2、2.2、2.5、3.4）。
+- `K-04`、`Q-13`：替身不能证明真实 MySQL 锁序、回滚和审计留存；核对主写端当前读、绑定版本推进、快照脱敏及结果未知不重放（1.3、2.1、2.7、2.8）。
+- `K-05`、`EV-03`：Redis 已重连但写端或部分实例代次不明确、旧实例重新入网时必须继续拒绝；不能用健康探针替代完整恢复证明（2.3、3.3、3.6）。
+
+以上真实系统观测沿用基线 `EV-01`～`EV-03`，仅在另行授权且现场具备条件时执行；本清单的定向验证不承担该结论。
+
+## Phase 1: Contracts, Config & Migration
+
+### Task 1.1: 登记框架协议并建立可重现的生成入口
+
+**Files:**
+- Create: `framework/packet/error_code.proto`、`framework/packet/envelope.proto`、`tools/rspgen/main.go`、`scripts/gen-proto.sh`、`.gitignore`
+- Modify: `go.mod`
+- Generate: `go.sum`、`framework/packet/error_code.pb.go`、`framework/packet/envelope.pb.go`
+- Test: `framework/packet/protocol_test.go`、`tools/rspgen/main_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 107、108、109、110、111、112、113、114、115、116、173 行。
+
+**规范条款：**
+- 项目规范 §1.1
+- 项目规范 §1.2
+- 项目规范 §1.5
+- 项目规范 §3.7.14
+- 项目规范 §3.7.16
+- 项目规范 §3.9
+- 代码规范 §3.1.5
+- 代码规范 §8.1.5
+- 测试规范 §5.1
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 框架错误段、跨进程失败信封和 Go 模块名；固定可复现的生成工具版本。
+- Produces: `packet.ErrorCode`、框架失败信封和 `gen-proto.sh [--check] packet|protocol|model`；`rewriteResponses` 对传入的暂存 Go 文件做 AST 后处理。
+
+**关联：** `R-02`；`BR-22`；`AC-59`、`AC-62`。
+
+**依赖与前置条件：** 无前置业务确认。使用真实 Git Bash，不能用 Windows 的 WSL 存根；先核对 Go、protoc 和 protoc-gen-go，执行草稿须在已忽略位置。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 1.1 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 只登记框架通用码和信封（含关联标识、公开消息、UNKNOWN/INTERNAL）；不在本任务登记业务错误。维护现有模块的真实依赖与校验和，不更改工具链基线。 只在本任务为现有导入与新生成协议整理依赖；Viper 与 Gin 由首次实际引入的任务维护。
+  - 落工具与文件清单：生成到临时目录，以 module 模式按目标选择；只发布通过校验的列表，任何子步骤失败保留旧产物；`--check` 只比较、不写仓库。对合格 Rsp 追加 setter 到单一生成文件，非响应及不符字段类型的结构不加方法；生成工具测试要覆盖失败不发布。 `--check` 逐目标用新的空临时目录按文件清单比较；不把 §3.2.8 的清理解释为提前删除仓库产物。
+  - 忽略交付产物、实际本地配置和 SDD 草稿；不得把本地凭证或生成临时目录纳入候选。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -count=1 -run '^Test_(RewriteResponses|Protocol)_' ./tools/rspgen ./framework/packet`
+  Expected: 匹配的两个测试组都运行；验证仅合格响应有适配、失败不替换、字段与错误段正确。
+  Run: `bash -n scripts/gen-proto.sh && bash scripts/gen-proto.sh --check packet`
+  Expected: 脚本可解析，从干净暂存目录复现框架生成物，不写其他目标。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l framework/packet/error_code.pb.go framework/packet/envelope.pb.go framework/packet/protocol_test.go tools/rspgen/main.go tools/rspgen/main_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.1` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- framework/packet/error_code.proto framework/packet/envelope.proto tools/rspgen/main.go scripts/gen-proto.sh .gitignore go.sum framework/packet/error_code.pb.go framework/packet/envelope.pb.go framework/packet/protocol_test.go tools/rspgen/main_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 登记框架协议并建立可重现的生成入口" -- go.mod go.sum framework/packet/error_code.proto framework/packet/envelope.proto framework/packet/error_code.pb.go framework/packet/envelope.pb.go framework/packet/protocol_test.go tools/rspgen/main.go tools/rspgen/main_test.go scripts/gen-proto.sh .gitignore openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.14 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.16 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §3.1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 1.2: 加载并校验分组配置
+
+**Files:**
+- Create: `internal/config/config.go`、`configs/local/config.example.yaml`、`internal/module/admin/options.go`
+- Modify: `go.mod`、`go.sum`
+- Test: `internal/config/config_test.go`、`internal/module/admin/options_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 107、108、126、127、128、129、130 行。
+
+**规范条款：**
+- 项目规范 §1.1
+- 项目规范 §1.4
+- 项目规范 §3.8.8
+- 项目规范 §3.9
+- 项目规范 §4.1
+- 代码规范 §3.1.1
+- 代码规范 §6.5.2
+- 代码规范 §9.3
+- 测试规范 §5.1
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 设计 §2.3 的分组和既定业务时限，以测试注入容量、超时和复核预算。
+- Produces: `config.Load` / `Config.Validate` 与 `admin.ParseOptions`：装配只读归一化结果，应用参数片段由模块自行解析。
+
+**关联：** `R-02`、`R-03`、`R-05`、`R-09`；`BR-07`、`BR-19`、`BR-20`、`BR-22`、`BR-23`；`AC-58`、`AC-60`。
+
+**依赖与前置条件：** 1.1 完成。归一化和约束可用合成参数先实现；Q-08～Q-11、Q-13 只限制对应生产字段、有效的默认值及样例说明，未确认不填真实配置、不把示例当发布参数。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 1.2 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 按设计为 YAML、环境注入、区分 HTTP/TLS 与 BFF 保护、数据源和 admin 片段定义入口；每个配置项归一化后再校验；直接构造场景也验证。模块不反向引用公共加载器。
+  - 添加可验证的本地配置样例；敏感配置只保留占位引用，校验错误不泄漏值；测试小于/等于/超过有界参数、缺依赖和双入口语义。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -count=1 -run '^Test_(Load|Validate|ParseOptions)_' ./internal/config ./internal/module/admin`
+  Expected: 验证有效加载、可省项归一化、直接构造校验和含秘密错误脱敏；非法预算无装配调用。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/config/config.go internal/config/config_test.go internal/module/admin/options.go internal/module/admin/options_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.2` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/config/config.go configs/local/config.example.yaml internal/module/admin/options.go internal/config/config_test.go internal/module/admin/options_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 加载并校验分组配置" -- go.mod go.sum internal/config/config.go internal/config/config_test.go configs/local/config.example.yaml internal/module/admin/options.go internal/module/admin/options_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.8.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §3.1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 1.3: 定义后台持久化模型和初始迁移
+
+**Files:**
+- Create: `protobuf/proto/admin_model.proto`、`migrations/00001_admin_state.sql`、`migrations/00002_admin_security.sql`
+- Generate: `protobuf/pb/admin_model.pb.go`
+- Test: 无（仅检查模型生成与迁移）
+- 路径来源：`design.md` §3.3 放置决议第 122、123、124、125 行。
+
+**规范条款：**
+- 项目规范 §1.1
+- 项目规范 §1.2
+- 项目规范 §1.4
+- 项目规范 §3.1.7
+- 项目规范 §3.1.8
+- 项目规范 §3.2.2
+- 项目规范 §3.2.8
+- 项目规范 §3.9
+- 代码规范 §9.3
+
+**Interfaces:**
+- Consumes: 设计 §1.1–1.3、§2.2 与已确认的字段、约束和保留边界。
+- Produces: 独立 `Admin…Model` 及两份 Goose 迁移；为后续事务建立租户串行化记录、映射与数据索引。
+
+**关联：** `R-04`、`R-06`、`R-07`、`R-08`、`R-09`；`BR-01`、`BR-05`、`BR-08`、`BR-10`、`BR-17`、`BR-18`、`BR-19`；`AC-03`、`AC-46`、`AC-47`、`AC-51`。
+
+**依赖与前置条件：** 1.1 完成。Q-11 的字段、索引、约束、初值冻结后才定稿迁移；Q-08 的任职证据、Q-09 的声明保留、Q-13 的审计保留只限制其对应细节。不能安全定型时暂停对应迁移，不向未知库执行 Up/Down。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 1.3 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 按设计分开业务 Req/Rsp 与存储数据模型。先建立管理状态、绑定/委派及审计，再建立会话、声明消费、复核与安全代次。核对反向索引、三类版本、事件唯一约束、权限项唯一来源、审计不级联。
+  - 迁移反向清理依赖；仅生成模型目标。数据库方言、行锁、真实迁移和回退在另外批准的工程验证中检验，静态检查不证明数据库已执行。
+  - 本任务是迁移与生成检查，不建虚构单测；记录适用的约束检查和留待工程验证的边界。
+- [ ] **Step 2: 定向验证**
+  Run: `goose -dir migrations validate`
+  Expected: 两份迁移编号唯一、切段有效；只校验迁移文本，不连接数据库，不执行 Up/Down。
+  Run: `bash scripts/gen-proto.sh --check model && go build -mod=readonly ./protobuf/pb`
+  Expected: 模型生成可重现、业务生成包可编译；持久化消息不借用 Req/Rsp。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l protobuf/pb/admin_model.pb.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.3` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- protobuf/proto/admin_model.proto migrations/00001_admin_state.sql migrations/00002_admin_security.sql protobuf/pb/admin_model.pb.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 定义后台持久化模型和初始迁移" -- protobuf/proto/admin_model.proto protobuf/pb/admin_model.pb.go migrations/00001_admin_state.sql migrations/00002_admin_security.sql openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.1.7 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.1.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.2.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.2.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 1.4: 冻结版本化 BFF 接口源与业务错误枚举
+
+**Files:**
+- Create: `protobuf/proto/admin_protocol.proto`、`protobuf/proto/error_code.proto`
+- Generate: `protobuf/pb/admin_protocol.pb.go`、`protobuf/pb/error_code.pb.go`
+- Test: `protobuf/pb/admin_protocol_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 117、118、119、120、121 行。
+
+**规范条款：**
+- 项目规范 §1.2
+- 项目规范 §3.1.1
+- 项目规范 §3.1.7
+- 项目规范 §3.1.8
+- 项目规范 §3.2.1
+- 项目规范 §3.2.2
+- 项目规范 §3.2.8
+- 代码规范 §3.1.6
+- 代码规范 §6.3.3
+- 测试规范 §4.1
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 基线 §5.1、设计 §2.1、1.1 生成能力和已确认的 BFF 对接字段。
+- Produces: `pb.Admin*Req/Rsp`、业务错误单一枚举及同文件 AST 响应适配；下游按枚举与字段使用，不重定义镜像。
+
+**关联：** `R-01`、`R-03`、`R-06`、`R-07`、`R-08`；`BR-01`、`BR-09`、`BR-10`、`BR-11`、`BR-12`、`BR-17`、`BR-20`；`AC-23`、`AC-31`、`AC-32`、`AC-46`。
+
+**依赖与前置条件：** 1.1 完成。Q-09 由 Gin/BFF 负责人确认后才冻结方法、路径、字段、分页、签名规范化和错误映射；Q-12、Q-13 只限制对应目标与审计字段的发布。若引用 1.3 的共享枚举，先等该枚举可用；不为抢进度定义同义枚举。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 1.4 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 按 §2.1 登记登录、刷新、本人、退出、管理分页与变更的 Req/Rsp 及使用到的字段。固定信封号段，逐项登记 `TOKEN_EXPIRED` 和各拒绝类别；用描述符校验编号、枚举分段、缺省/零值含义。
+  - 冻结信息只回写同一变更的适用基线/设计契约，不建第二份规划；改动需求语义、放置路径或设计边界时先走变更更新及独立复审。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `bash scripts/gen-proto.sh --check protocol && go test -v -mod=readonly -count=1 -run '^Test_AdminProtocol_' ./protobuf/pb`
+  Expected: 源与输出一一对应，字段号和段校验通过；验收测试不得导入被测生成包之外的项目实现。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l protobuf/pb/admin_protocol.pb.go protobuf/pb/error_code.pb.go protobuf/pb/admin_protocol_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 1.4` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- protobuf/proto/admin_protocol.proto protobuf/proto/error_code.proto protobuf/pb/admin_protocol.pb.go protobuf/pb/error_code.pb.go protobuf/pb/admin_protocol_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 冻结版本化 BFF 接口源与业务错误枚举" -- protobuf/proto/admin_protocol.proto protobuf/proto/error_code.proto protobuf/pb/admin_protocol.pb.go protobuf/pb/error_code.pb.go protobuf/pb/admin_protocol_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.1.7 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.1.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.2.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.2.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.2.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §3.1.6 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.3.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+## Phase 2: Core Logic & Storage Access
+
+### Task 2.1: 建立权威事务、版本与审计写入边界
+
+**Files:**
+- Create: `internal/module/admin/store.go`
+- Test: `internal/module/admin/store_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 131、132 行。
+
+**规范条款：**
+- 项目规范 §1.4
+- 项目规范 §3.4.8
+- 项目规范 §3.4.9
+- 项目规范 §4.3
+- 代码规范 §6.2.1
+- 代码规范 §6.6.5
+- 代码规范 §8.1.3
+- 代码规范 §8.1.5
+- 代码规范 §9.3
+- 代码规范 §10.1.2
+- 测试规范 §4.2.3
+- 测试规范 §4.3
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 1.3 已确认的模型和迁移、现有数据库客户端及事务入口。
+- Produces: 模块内 `withTenantTx(ctx, tenant, fn)`、权威读快照和事务内 `appendAudit`；状态与审计共同提交，自动止损可单独提交。
+
+**关联：** `R-08`；`BR-05`、`BR-17`、`BR-18`；`AC-45`、`AC-46`、`AC-47`、`AC-48`。
+
+**依赖与前置条件：** 依赖 1.3 的相应持久化事实。Q-13 不阻塞事务强制审计及自动止损先提交；未确认的快照保留和补记不作默认承诺。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.1 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 生产绑定主写端行锁与当前读；业务读写使用同事务，不持有进程锁调用外部服务。准备替身注入版本冲突、提交未知和审计失败，禁止未知提交自动重试。
+  - 测试核对锁→重读→业务变更→审计→提交或回滚；对自动止损验证提交/审计顺序与失败副作用。安排租户事务调用基线，只报告进程内观测。 首次登录建号的留痕按 BR-18 随对应状态写入，不把凭证或原始身份声明写入快照。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -count=1 -run '^Test_(WithTenantTx|AppendAudit)_' ./internal/module/admin`
+  Expected: 成功关联同一事务；人工审计失败整次回滚，自动止损结果保留，提交不确定不再写；不冒充已验证 MySQL 锁。
+  Run: `go test -mod=readonly -run '^$' -bench '^Benchmark_WithTenantTx$' -benchmem ./internal/module/admin`
+  Expected: 记录事务替身和运行环境的开销，不外推生产容量。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/store.go internal/module/admin/store_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.1` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/store.go internal/module/admin/store_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 建立权威事务、版本与审计写入边界" -- internal/module/admin/store.go internal/module/admin/store_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.2.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.6.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §10.1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 2.2: 实现账号资格、资料与任职变更用例
+
+**Files:**
+- Create: `internal/module/admin/service.go`
+- Test: `internal/module/admin/service_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 137、138 行。
+
+**规范条款：**
+- 项目规范 §1.4
+- 项目规范 §3.4.8
+- 项目规范 §3.4.9
+- 项目规范 §3.4.10
+- 代码规范 §6.4.3
+- 代码规范 §8.1.3
+- 代码规范 §9.3
+- 代码规范 §10.1.2
+- 测试规范 §2.3
+- 测试规范 §5.1
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 权威事务和模块定义的 `IDirectory`：按租户和员工返回独立的任职、超管及资料证据。
+- Produces: `ResolveLoginEligibility` 与 `ApplyQualification`：为会话、复核和回调提供资格判定与幂等状态更新。
+
+**关联：** `R-01`、`R-04`、`R-05`、`R-07`；`BR-01`、`BR-02`、`BR-04`、`BR-05`、`BR-06`、`BR-08`、`BR-18`；`AC-01`、`AC-02`、`AC-04`、`AC-05`、`AC-06`、`AC-09`、`AC-10`、`AC-11`、`AC-12`、`AC-13`、`AC-14`、`AC-18`、`AC-19`、`AC-20`、`AC-21`、`AC-48`。
+
+**依赖与前置条件：** 2.1 就绪；用归一化证据构造替身，不依赖 Q-08 的真实事件字段或可达飞书，也不依赖 1.4 的 wire DTO。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.2 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 以账号和资料、任职归属、全端撤销代次和超管资格代次为事务化输出；外部 I/O 在取锁前，合并时核对依据与本地事实版本。已证旧通知不误伤当前任职；待归属事件保持可再次复核。
+  - 用归一化已知、缺失、过时和乱序事实断言状态、有效绑定/委派、历史审计及全端撤销代次；用后续会话任务检查真实登录侧效果。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -count=1 -run '^Test_(ResolveLoginEligibility|ApplyQualification)_' ./internal/module/admin`
+  Expected: 首建及资料同步不覆盖人工状态；未知事实不误作离职；离职或暂挂相关影响、拒绝及审计顺序与引用场景一致。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/service.go internal/module/admin/service_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.2` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/service.go internal/module/admin/service_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 实现账号资格、资料与任职变更用例" -- internal/module/admin/service.go internal/module/admin/service_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.10 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.4.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §10.1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §2.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 2.3: 实现拒旧凭证和恢复证据的业务安全门
+
+**Files:**
+- Create: `internal/module/admin/security.go`
+- Test: `internal/module/admin/security_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 135、136 行。
+
+**规范条款：**
+- 项目规范 §1.4
+- 项目规范 §3.4.8
+- 项目规范 §3.4.9
+- 项目规范 §3.4.10
+- 项目规范 §3.7.15
+- 代码规范 §8.1.3
+- 代码规范 §9.2.1
+- 代码规范 §9.3
+- 代码规范 §10.1.2
+- 测试规范 §4.2.1
+- 测试规范 §4.2.2
+- 测试规范 §4.2.5
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 2.1 持久化安全代次和权威读写；模块 `ISecurityEvidence` 返回给定写端/实例集合的证明状态。
+- Produces: 业务 `Admit` / `RequireFence`：只产生服务器内的请求栅栏和语义拒绝；供后续 IIngressGate 接入和会话、管理读写重验。
+
+**关联：** `R-09`；`BR-19`；`AC-50`、`AC-51`、`AC-52`。
+
+**依赖与前置条件：** 2.1 就绪。用替身先验证关闭与推进代次。Q-11 的可信生产证据没有确认时不接通自动开放；Q-09 只影响如何证明 OAuth 认证已跨过切换边界，不允许用换 Nonce 代替。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.3 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 匹配已校验防重放结果与 MySQL 代次；为服务入口、读快照和提交前重验提供同一规则。持久化未知切换的关闭边界，拒绝旧代次会话、旧签发声明和已入站的旧请求。 不把重新连通、Ping、空库标记或旧代次证明当作占用成功；替身必须能表示判据未知。
+  - 模拟旧端状态、部分实例就绪、已切换但未核验资格、重入网及全证据有效；用屏障在受保护读/写、登录和刷新检查之间推进代次，断言落地副作用。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(Admit|RequireFence|RecoverSecurity)_' ./internal/module/admin`
+  Expected: 断开或证据不全无业务放行；代次越过旧请求被拒，证据完整才可受理新登录；不依赖真实 Redis 拓扑。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/security.go internal/module/admin/security_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.3` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/security.go internal/module/admin/security_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 实现拒旧凭证和恢复证据的业务安全门" -- internal/module/admin/security.go internal/module/admin/security_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.10 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.15 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.2.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §10.1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 2.4: 实现声明消费、双 Token 轮换与会话查验
+
+**Files:**
+- Create: `internal/module/admin/session.go`
+- Test: `internal/module/admin/session_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 133、134 行。
+
+**规范条款：**
+- 项目规范 §1.2
+- 项目规范 §1.4
+- 项目规范 §3.4.8
+- 项目规范 §3.4.9
+- 项目规范 §3.4.10
+- 代码规范 §6.6.5
+- 代码规范 §8.1.3
+- 代码规范 §8.2.2
+- 代码规范 §9.2.1
+- 代码规范 §9.3
+- 测试规范 §4.2.1
+- 测试规范 §4.2.2
+- 测试规范 §4.2.3
+- 测试规范 §4.2.5
+- 测试规范 §4.3
+- 测试规范 §5.1
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 2.1–2.3 的权威存储、资格结果和安全栅栏；注入时钟和凭证材料保护依赖。
+- Produces: 登录、认证、刷新、退出与成功活动记账入口（`Login` / `Authenticate` / `Refresh` / `Logout`）。内部分支保留可区分的原因；公开业务码使用 1.4 唯一枚举，由掌握语义的模块边界赋码，不自建同义常量。
+
+**关联：** `R-04`、`R-05`、`R-06`、`R-09`；`BR-01`、`BR-02`、`BR-07`、`BR-08`、`BR-09`、`BR-10`、`BR-11`、`BR-19`；`AC-01`、`AC-02`、`AC-03`、`AC-05`、`AC-16`、`AC-17`、`AC-18`、`AC-19`、`AC-21`、`AC-23`、`AC-24`、`AC-25`、`AC-26`、`AC-27`、`AC-28`、`AC-29`、`AC-30`、`AC-50`、`AC-51`。
+
+**依赖与前置条件：** 2.1、2.2、2.3 的对应入口就绪。已确认的会话期限和不复活行为可先用注入时钟；Q-09/Q-11 仅冻结精确边缘、凭证封装与保留，未确认不发布线格式或部署参数。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.4 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 以独立声明 ID 与新会话同事务完成消费；具备可信在职证据才签发。实现活动、到龄拒绝、吊销、超管资格代次、当前和历史刷新证明及同尝试结果取回，不刷新硬上限或扩大吊销范围。 对声明过期、跨租户和重复使用先拒绝；首次普通账号建号与留痕、消费声明与建立会话按设计共享相应提交边界。
+  - 显式覆盖 AC-16/17 在 Authenticate 和 Refresh：到龄不更新活动、不吊销，恢复时重验代次和期限。Use-case 只给出实际未执行的可恢复过期；HTTP 映射和未知响应策略分别在 3.5 / 3.7 校验。 期限测试以确认精度检查紧邻边界的前、等于、后；不把失败、轮询、静默刷新或浏览器标记计作主动操作。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(Login|Authenticate|Refresh|Logout|RecordActivity)_' ./internal/module/admin`
+  Expected: 核对并发唯一声明消费、三类期限、同尝试取回与不同尝试竞争、重用吊销范围、停用恢复及禁止的活动记录或签发。
+  Run: `go test -mod=readonly -run '^$' -bench '^Benchmark_Refresh$' -benchmem ./internal/module/admin`
+  Expected: 记录受测轮换路径的替身基线，不据此断言真实存储性能。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/session.go internal/module/admin/session_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.4` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/session.go internal/module/admin/session_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 实现声明消费、双 Token 轮换与会话查验" -- internal/module/admin/session.go internal/module/admin/session_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.10 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.6.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.2.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.2.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 2.5: 复核在职与超管资格的时限和部分失败
+
+**Files:**
+- Create: `internal/module/admin/review.go`
+- Test: `internal/module/admin/review_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 139、140 行。
+
+**规范条款：**
+- 项目规范 §1.3
+- 项目规范 §1.4
+- 项目规范 §3.4.8
+- 项目规范 §3.4.9
+- 代码规范 §6.6.4
+- 代码规范 §8.1.3
+- 代码规范 §9.1.1
+- 代码规范 §9.1.3
+- 代码规范 §9.2.3
+- 测试规范 §4.2.1
+- 测试规范 §4.2.4
+- 测试规范 §4.2.5
+- 测试规范 §4.3
+- 测试规范 §5.1
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 2.1 的候选索引和工作租约、2.2 的 `IDirectory` 与权威合并；与 2.4 的会话新鲜度路径协同验证。
+- Produces: `RecheckBatch` 和支持取消/停止的复核循环；组合根随 admin 组件托管。
+
+**关联：** `R-05`、`R-10`；`BR-05`、`BR-06`、`BR-07`、`BR-08`；`AC-14`、`AC-15`、`AC-16`、`AC-17`、`AC-18`、`AC-19`、`AC-20`、`AC-21`。
+
+**依赖与前置条件：** 2.1、2.2 就绪；和会话路径协同验证时需 2.4。替身批次可先测，不等待真实飞书。Q-10、Q-11 冻结生产预算与批次租约策略；Q-08 才确认真实可取得证据。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.5 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 按会话索引按员工去重，保留暂拒和待归属重查；一次失败不丢整批。分配并隔离批次预算、观察从事实首次可查到生效的时延；取消和租约接管不丢处理进度，过时证据不覆盖新判定。
+  - 用模拟时钟覆盖典型和 500 人、漏送、部分查询失败、重复/超时接管以及资格撤销与普通会话能力的对照；记录进程内调度基线。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(RecheckBatch|RecheckLoop)_' ./internal/module/admin`
+  Expected: 断言单员工去重，按首次可查时点计时，确认两类撤权上限、暂拒未出队及取消释放资源。
+  Run: `go test -mod=readonly -run '^$' -bench '^Benchmark_RecheckBatch$' -benchmem ./internal/module/admin`
+  Expected: 记录含批次与替身的基线，不把它当真实飞书或多实例容量。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/review.go internal/module/admin/review_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.5` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/review.go internal/module/admin/review_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 复核在职与超管资格的时限和部分失败" -- internal/module/admin/review.go internal/module/admin/review_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.6.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.2.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 2.6: 计算有效权限并划定操作范围
+
+**Files:**
+- Create: `internal/module/admin/permissions.go`
+- Test: `internal/module/admin/permissions_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 141、142 行。
+
+**规范条款：**
+- 项目规范 §1.4
+- 项目规范 §3.4.8
+- 项目规范 §3.4.9
+- 项目规范 §3.4.10
+- 代码规范 §3.1.6
+- 代码规范 §8.2.2
+- 代码规范 §9.3
+- 测试规范 §2.3
+- 测试规范 §5.1
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 权威账户、启用组、成员和委派信息，以及当前会话记录的超管资格。
+- Produces: `ResolvePermissions` 和写入使用的授权判定；七项标识、超管与各组授权边界独立于 Gin 注册路由。
+
+**关联：** `R-07`；`BR-03`、`BR-08`、`BR-12`、`BR-13`、`BR-14`、`BR-15`、`BR-16`；`AC-18`、`AC-19`、`AC-21`、`AC-22`、`AC-33`、`AC-34`、`AC-35`、`AC-41`、`AC-42`、`AC-44`。
+
+**依赖与前置条件：** 先用内存状态验证确定规则；实际调用由 2.4 及 2.7 接入。Q-12 的不可用目标、人工防锁死计数和委派对象未定分支不得硬编码或对外放行。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.6 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 实现启用组并集、当前会话内置组、增删组差集和当前委派范围的判定。不要把有委派资格等同于获得组权限，不按路由字符串或展示名推断业务授权。
+  - 用表驱动对照目标状态、本人、内置组、角色项与成员范围；只锚定已确认的保护规则和授权结果。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -count=1 -run '^Test_(ResolvePermissions|AuthorizeMutation)_' ./internal/module/admin`
+  Expected: 相同权限的剩余贡献、旧会话的超管约束、差集和拒绝结果均可观察；待定分支未被默认为业务规则。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/permissions.go internal/module/admin/permissions_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.6` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/permissions.go internal/module/admin/permissions_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 计算有效权限并划定操作范围" -- internal/module/admin/permissions.go internal/module/admin/permissions_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.10 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §3.1.6 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.2.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §2.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 2.7: 在生效边界执行账号与角色管理写入
+
+**Files:**
+- Create: `internal/module/admin/mutations.go`
+- Test: `internal/module/admin/mutations_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 143、144 行。
+
+**规范条款：**
+- 项目规范 §1.4
+- 项目规范 §3.4.8
+- 项目规范 §3.4.9
+- 项目规范 §4.3
+- 代码规范 §6.4.3
+- 代码规范 §6.6.5
+- 代码规范 §8.1.3
+- 代码规范 §9.2.2
+- 代码规范 §9.3
+- 测试规范 §4.2.1
+- 测试规范 §4.2.2
+- 测试规范 §4.2.3
+- 测试规范 §4.2.5
+- 测试规范 §5.1
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 2.1 事务和审计、2.2 资格事实、2.3 栅栏、2.4 会话时限与 2.6 实时授权。
+- Produces: `SetAccountEnabled`、`ReplaceBindings`、新建/复制/编辑/启停/删除组与替换权限项/名单的管理用例。
+
+**关联：** `R-04`、`R-07`、`R-08`；`BR-03`、`BR-07`、`BR-08`、`BR-11`、`BR-12`、`BR-13`、`BR-14`、`BR-15`、`BR-16`、`BR-17`、`BR-18`、`BR-19`；`AC-07`、`AC-08`、`AC-16`、`AC-17`、`AC-22`、`AC-23`、`AC-34`、`AC-35`、`AC-36`、`AC-37`、`AC-38`、`AC-39`、`AC-40`、`AC-41`、`AC-42`、`AC-43`、`AC-44`、`AC-45`、`AC-46`、`AC-47`。
+
+**依赖与前置条件：** 2.1–2.4、2.6 的接口可用。仅 Q-12 命中的人工绑定、计数和名单分支待需求方确认；Q-13 仅影响审计内容，不能放松人工同成同败。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.7 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 用提交锁内的最新会话、在职新鲜度、栅栏、授权和目标版本决策。对三类整份替换分别判版本，拒绝不写部分状态及成功审计。对可开启的账户另外核对可信在职事实仍有效。
+  - 用同步屏障造撤权先/写入先两种排序，以及已入站请求越过新鲜度、并发停组、旧配置覆盖和审计失败；按关联场景覆盖目标、组与审计的状态和副作用。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(SetAccountEnabled|ReplaceBindings|CreateRole|CopyRole|EditRole|DeleteRole|ReplaceDelegates|ManageMutation)_' ./internal/module/admin`
+  Expected: 只允许当前合法的整次变更；过期、撤权、栅栏变化和版本冲突按各自原因拒绝；失败不生成成功审计。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/mutations.go internal/module/admin/mutations_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.7` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/mutations.go internal/module/admin/mutations_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 在生效边界执行账号与角色管理写入" -- internal/module/admin/mutations.go internal/module/admin/mutations_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.4.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.6.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.2.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 2.8: 在权威读快照内提供授权分页和本人信息
+
+**Files:**
+- Create: `internal/module/admin/queries.go`
+- Test: `internal/module/admin/queries_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 145、146 行。
+
+**规范条款：**
+- 项目规范 §1.4
+- 项目规范 §3.4.8
+- 项目规范 §3.4.9
+- 代码规范 §6.5.2
+- 代码规范 §8.1.3
+- 代码规范 §8.1.5
+- 代码规范 §9.3
+- 测试规范 §4.1
+- 测试规范 §5.1
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 2.1 权威读、2.3 栅栏、2.4 会话、新鲜度与活动记账、2.6 权限结果。
+- Produces: `QueryAccounts`、`QueryGroups`、`QueryAudit` 和本人资料/权限查询；分页排序和对外映射独立。
+
+**关联：** `R-01`、`R-07`、`R-08`；`BR-02`、`BR-07`、`BR-09`、`BR-12`、`BR-18`、`BR-19`；`AC-01`、`AC-16`、`AC-17`、`AC-26`、`AC-49`、`AC-50`。
+
+**依赖与前置条件：** 2.1、2.3、2.4、2.6 就绪。先按稳定排序和注入的分页参数验证；Q-09/Q-13 未确认前不冻结出参分页或快照字段。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.8 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 普通读取先在同一权威快照用相应会话检查与权限判定，再读数据；只成功的合格操作走活动记账。历史审计无需目标还存在，失败或拒绝不得泄漏列表条目。
+  - 验证稳定次序、空/首/末页、非法参数与未授权查询；显式证明 BR-07 满界时读请求无数据和无活动副作用及恢复条件。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -count=1 -run '^Test_(QueryAccounts|QueryGroups|QueryAudit|QuerySelf)_' ./internal/module/admin`
+  Expected: 按权限返回正确条目和分页，历史可查；拒绝时无敏感记录、无非法续期。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/queries.go internal/module/admin/queries_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.8` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/queries.go internal/module/admin/queries_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 在权威读快照内提供授权分页和本人信息" -- internal/module/admin/queries.go internal/module/admin/queries_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+## Phase 3: Interface Adapters & Bootstrap
+
+### Task 3.1: 托管依赖启动、HTTPS 排空与超时停机
+
+**Files:**
+- Create: `framework/lifecycle/lifecycle.go`、`framework/transport/http.go`
+- Test: `framework/lifecycle/lifecycle_test.go`、`framework/transport/http_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 151、152、153、154 行。
+
+**规范条款：**
+- 项目规范 §1.3
+- 项目规范 §3.7.2
+- 项目规范 §3.7.8
+- 项目规范 §3.7.14
+- 项目规范 §3.7.17
+- 项目规范 §4.1
+- 项目规范 §4.2
+- 代码规范 §6.2.2
+- 代码规范 §6.6.6
+- 代码规范 §8.1.3
+- 代码规范 §9.1.1
+- 测试规范 §4.2.1
+- 测试规范 §4.2.4
+- 测试规范 §4.2.5
+- 测试规范 §5.1
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 注入组件、监听器与 `context.Context` 停机预算。
+- Produces: `lifecycle.IComponent`、生命周期管理入口和 `transport` 的 HTTPS 组件；组合根可显式注册业务及传输组件。
+
+**关联：** `R-01`、`R-02`；`BR-23`；`AC-60`、`AC-61`、`AC-64`。
+
+**依赖与前置条件：** 可独立实现，不等 BFF 契约和飞书。Q-10 不阻塞按注入时限实现；实际网络和进程信号留给 EV-02。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.1 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 按注册顺序启用；失败组件清理本次已取得资源，管理器仅逆序回滚已启动的组件。停止先拒收新请求，再排空、逆序释放；重复停机不重复操作。
+  - 用进程内组件和回环传输驱动启动失败、正常排空、超时、重复停机；超时时取消或关闭在途入口并返回未排空的错误，继续有界清理，不能把仍在运行的调用视作已结束。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(Run|Start|Stop|Drain)_' ./framework/lifecycle ./framework/transport`
+  Expected: 在两个包内分别命中测试，断言访问就绪、失败回滚顺序、排空、超时及资源只停止一次；不启动完整服务进程。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l framework/lifecycle/lifecycle.go framework/lifecycle/lifecycle_test.go framework/transport/http.go framework/transport/http_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.1` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- framework/lifecycle/lifecycle.go framework/transport/http.go framework/lifecycle/lifecycle_test.go framework/transport/http_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 托管依赖启动、HTTPS 排空与超时停机" -- framework/lifecycle/lifecycle.go framework/lifecycle/lifecycle_test.go framework/transport/http.go framework/transport/http_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.14 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.17 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.2.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.6.6 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 3.2: 提供按 HTTP 方法绑定的统一请求与响应处理器
+
+**Files:**
+- Create: `framework/handler/handler.go`、`framework/handler/response.go`
+- Modify: `go.mod`、`go.sum`
+- Test: `framework/handler/handler_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 107、108、155、156、157 行。
+
+**规范条款：**
+- 项目规范 §1.1
+- 项目规范 §1.2
+- 项目规范 §1.4
+- 项目规范 §3.7.2
+- 项目规范 §3.7.8
+- 项目规范 §3.7.14
+- 项目规范 §3.7.17
+- 项目规范 §4.2
+- 代码规范 §2.2.7
+- 代码规范 §6.3.3
+- 代码规范 §6.5.4
+- 代码规范 §6.6.3
+- 代码规范 §8.2.1
+- 代码规范 §10.1.2
+- 测试规范 §4.1
+- 测试规范 §4.3
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 1.1 的 `packet` 信封、Gin 方法语义和 1.4 可结构化实现的 `IRsp`；框架测试自行构造契约。
+- Produces: `handler.Register`、`IRsp`、通用处理器输出及单一 `ErrorResponder`，暴露给安全管线和模块注册。
+
+**关联：** `R-01`、`R-02`；`BR-22`；`AC-57`、`AC-59`、`AC-62`。
+
+**依赖与前置条件：** 依赖 1.1；若 1.2 做了依赖变更则以该提交为基线，不并行写依赖文件。框架只依赖自己的结构化接口和数据驱动映射，不等待 1.4 的生成物或 Q-09 的业务码。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.2 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 按 `BR-22` 分别实现路径/查询/已解密 JSON 的适用组合；读取已验请求视图而非再解读外部输入，绝不读 GET 请求体。参数不合法不进业务。
+  - 接受结构化响应及注入的业务码映射；失败非零和公开 msg，`UNKNOWN` 兜底；框架信封和业务响应的 trace 放置不同。以 `Written` 等实际提交标志控制单次输出；设置状态码不算提交。
+  - 用动态描述符/本包夹具验证错误语义，不导入业务生成码。将实际 Gin 依赖加入现有模块并用工具更新 go.sum。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -count=1 -run '^Test_(Register|ErrorResponder)_' ./framework/handler`
+  Expected: 覆盖 GET 不读有体请求、其他方法合法/非法输入、失败时调用计数、响应形状、公开文案和已提交边界。
+  Run: `go test -run '^$' -bench '^Benchmark_Register$' -benchmem ./framework/handler`
+  Expected: 记录绑定和响应序列化的进程内资源成本，不外推生产容量。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l framework/handler/handler.go framework/handler/response.go framework/handler/handler_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.2` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- framework/handler/handler.go framework/handler/response.go framework/handler/handler_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 提供按 HTTP 方法绑定的统一请求与响应处理器" -- go.mod go.sum framework/handler/handler.go framework/handler/response.go framework/handler/handler_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.14 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.17 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §2.2.7 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.3.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.5.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.6.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.2.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §10.1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 3.3: 编排 BFF 传输安全、容量限制和请求身份接力
+
+**Files:**
+- Create: `framework/middleware/pipeline.go`、`framework/middleware/security.go`
+- Test: `framework/middleware/pipeline_test.go`、`framework/middleware/security_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 158、159、160、161 行。
+
+**规范条款：**
+- 项目规范 §1.2
+- 项目规范 §1.4
+- 项目规范 §3.4.10
+- 项目规范 §3.7.8
+- 项目规范 §3.7.14
+- 项目规范 §3.7.15
+- 项目规范 §3.7.17
+- 项目规范 §4.2
+- 代码规范 §6.6.3
+- 代码规范 §6.7.3
+- 代码规范 §7.3
+- 代码规范 §7.4
+- 代码规范 §9.3
+- 代码规范 §10.1.2
+- 代码规范 §10.1.4
+- 测试规范 §4.1
+- 测试规范 §4.2.5
+- 测试规范 §4.3
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 3.2 的有界响应接口；传输验证配置、Nonce 占用兼写端证明、`IIngressGate` 和 `IAuthenticator` 由组合根注入。
+- Produces: `BuildPipeline` 及仅含最小身份、请求标识和不透明栅栏的上下文，BFF 专用已验请求与原请求绑定的响应保护。
+
+**关联：** `R-02`、`R-03`、`R-06`、`R-09`；`BR-09`、`BR-19`、`BR-20`、`BR-22`；`AC-50`、`AC-53`、`AC-54`、`AC-55`、`AC-57`、`AC-58`、`AC-59`。
+
+**依赖与前置条件：** 3.2 可用。通用编排及失败边界可用假的已验证视图、时钟和 Nonce 屏障。Q-09/Q-10 未确认时不冻结签名字段、线格式和部署参数；Q-11 未确认时不使用真实切换成功作为测试前提。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.3 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 编排标识、结构化脱敏日志、恢复、限流、预解密报文上限、验签、防重放和解密。Nonce 作用域与占用证据必须绑定验证过的写端代次；占用/过期原子，错误及未知状态不继续调用。使用标准库实现所需密码原语的调用，不新增密码库或业务 DTO。
+  - 每条 BFF 路由先取入站栅栏，再对指定会话入口提取 Bearer；不从 Cookie 取身份。未提交异常由统一响应器接管，正常和失败都须有界保护并绑定请求；缺可信上下文不可产生误判为可信业务结果的正文，已提交不重复写。
+  - 在依赖替身中覆盖限流和过大输入无处理、保护范围被篡改、不同时钟和同 Nonce 竞用、响应只适配原请求、独立密钥轮换以及敏感内容不出现在日志。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -race -count=10 -run '^Test_(BuildPipeline|VerifyRequest|ClaimNonce|ProtectResponse|Recover)_' ./framework/middleware`
+  Expected: 未可信、过期/重放、超限或限流不触发任何业务，原请求绑定和拒绝副作用可见；恢复单次写入，日志只含可公开上下文。
+  Run: `go test -mod=readonly -run '^$' -bench '^Benchmark_ProtectResponse$' -benchmem ./framework/middleware`
+  Expected: 记录有界保护通道的内存基线，真实容量仍由 Q-10/工程验证决定。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.3` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 编排 BFF 传输安全、容量限制和请求身份接力" -- framework/middleware/pipeline.go framework/middleware/security.go framework/middleware/pipeline_test.go framework/middleware/security_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.10 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.14 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.15 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.17 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.6.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.7.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §7.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §7.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §10.1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §10.1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 3.4: 适配飞书查询与独立事件回调
+
+**Files:**
+- Create: `internal/module/admin/directory.go`、`internal/module/admin/events.go`
+- Test: `internal/module/admin/directory_test.go`、`internal/module/admin/events_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 147、148、149、150 行。
+
+**规范条款：**
+- 项目规范 §1.4
+- 项目规范 §3.4.6
+- 项目规范 §3.4.8
+- 项目规范 §3.4.9
+- 项目规范 §4.1
+- 代码规范 §6.5.2
+- 代码规范 §6.6.5
+- 代码规范 §8.1.3
+- 代码规范 §8.1.5
+- 代码规范 §9.3
+- 代码规范 §10.1.4
+- 测试规范 §4.1
+- 测试规范 §4.2.2
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 2.2 的 `IDirectory`、资格归并；2.1 的权威事务和事件唯一键。
+- Produces: 使用 Gin 自身飞书应用的 `DirectoryClient` 与独立回调 `HandleFeishuEvent`，为回调路由和 2.5 注入可验证的证据。
+
+**关联：** `R-03`、`R-04`、`R-05`；`BR-01`、`BR-02`、`BR-04`、`BR-05`、`BR-06`、`BR-07`、`BR-08`、`BR-21`；`AC-01`、`AC-02`、`AC-05`、`AC-06`、`AC-09`、`AC-11`、`AC-13`、`AC-14`、`AC-15`、`AC-20`、`AC-56`。
+
+**依赖与前置条件：** 2.1、2.2 就绪。归一化证据分类和回调幂等编排可先用合成输入；Q-08 明确后才接供应商字段和实际验签，不含 EV-01 现场验证。若复用已存在的 Gin 绑定，先完成 3.2；回调不进入 BFF 管线。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.4 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 用目标 `tenant_key` 与 `union_id` 匹配；忽略作为身份来源的 open_id、BFF 自报和未确认字段。把调用级与员工级超时、缺失、明确否定分别传回；带请求上下文取消和有界读取。
+  - 回调校验来源、应用与租户，原子记录可信事件已应用结果与实际更新，不让失败提前吞掉可重投事件；不读取或修改 BFF 重放账本。旧归属、未知归属和无副作用重复回执按基线。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -count=1 -run '^Test_(LookupDirectory|HandleFeishuEvent)_' ./internal/module/admin`
+  Expected: 异租户/应用和无效事件不改变状态，可信重复投递只产生一次业务效果；部分失败不等同离职，返回契约约定回执。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/directory.go internal/module/admin/directory_test.go internal/module/admin/events.go internal/module/admin/events_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.4` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/directory.go internal/module/admin/events.go internal/module/admin/directory_test.go internal/module/admin/events_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 适配飞书查询与独立事件回调" -- internal/module/admin/directory.go internal/module/admin/directory_test.go internal/module/admin/events.go internal/module/admin/events_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.6 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.6.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §10.1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 3.5: 注册后台模块及版本化业务端点
+
+**Files:**
+- Create: `internal/module/admin/module.go`、`internal/module/admin/routes.go`、`internal/module/admin/handlers.go`
+- Test: `internal/module/admin/routes_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 162、163、164、165 行。
+
+**规范条款：**
+- 项目规范 §1.2
+- 项目规范 §1.3
+- 项目规范 §1.4
+- 项目规范 §3.4.8
+- 项目规范 §3.4.9
+- 项目规范 §3.4.10
+- 项目规范 §3.7.15
+- 项目规范 §4.1
+- 代码规范 §6.3.3
+- 代码规范 §6.5.4
+- 代码规范 §6.6.3
+- 代码规范 §8.1.3
+- 代码规范 §9.3
+- 代码规范 §10.1.4
+- 测试规范 §4.1
+- 测试规范 §4.2.3
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 1.4 的 BFF ProtoJSON 契约；2.2–2.8 的核心用例；3.1–3.4 的生命周期、处理器、管线接口和独立回调。
+- Produces: `admin.Module`、BFF 与飞书各自注册入口、Method + 注册路由权限表、统一错误码输入及鉴权、安全门的装配适配。
+
+**关联：** `R-01`、`R-02`、`R-03`、`R-06`、`R-07`、`R-08`；`BR-01`、`BR-02`、`BR-07`、`BR-09`、`BR-10`、`BR-11`、`BR-12`、`BR-17`、`BR-18`、`BR-19`、`BR-20`、`BR-21`、`BR-22`、`BR-23`；`AC-01`、`AC-16`、`AC-17`、`AC-23`、`AC-31`、`AC-32`、`AC-33`、`AC-35`、`AC-45`、`AC-46`、`AC-49`、`AC-50`、`AC-51`、`AC-52`、`AC-53`、`AC-56`、`AC-57`、`AC-59`。
+
+**依赖与前置条件：** 所接的用例及框架接口就绪。Q-09 对齐之后才承诺线行为；Q-12/Q-13 只阻塞各自管理策略与审计字段，不让未确认规则退化为默认授权。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.5 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 让模块显式注册路由；查询与写入只复用对应的业务裁决，普通路由不跳过 BFF 安全门。模块反向依赖框架使用方接口或上层构造，不让框架引用内部模型。
+  - 协议转换层输出 ProtoJSON 结构及生成枚举，保留内部错误链而不公开；仅确定未执行且仍可按基线恢复的 Access 过期能够输出 `TOKEN_EXPIRED`，其他拒绝和未知结果保持可区分。 登录另校验声明身份、认证时刻、期限、作用域和独立登录结果 ID，不用传输签名本身替代声明裁决。
+  - 模块托管复核组件，回调保留独立入口；在进程内调用实际已注册路由，逐入口核对认证、鉴权、参数、错误映射和副作用，包含同注册路径不同方法与未登录但需要栅栏的登录/刷新。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -count=1 -run '^Test_(RegisterRoutes|BFFRoute|EventRoute|Module)_' ./internal/module/admin`
+  Expected: 匹配的路由与权限表一一相符；拒绝和错误映射不产生不允许的写入/审计或响应泄漏，飞书路径不暴露 BFF 方法。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/module.go internal/module/admin/routes.go internal/module/admin/handlers.go internal/module/admin/routes_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.5` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/module.go internal/module/admin/routes.go internal/module/admin/handlers.go internal/module/admin/routes_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 注册后台模块及版本化业务端点" -- internal/module/admin/module.go internal/module/admin/routes.go internal/module/admin/handlers.go internal/module/admin/routes_test.go openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.10 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.7.15 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.3.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.5.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.6.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §10.1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 3.6: 装配生产适配器和受限入口，交付构建目标
+
+**Files:**
+- Create: `internal/bootstrap/bootstrap.go`、`cmd/admin/main.go`、`Makefile`
+- Test: `internal/bootstrap/bootstrap_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 169、170、171、172 行。
+
+**规范条款：**
+- 项目规范 §1.1
+- 项目规范 §1.3
+- 项目规范 §1.4
+- 项目规范 §1.5
+- 项目规范 §3.8.1
+- 项目规范 §3.8.8
+- 项目规范 §3.9
+- 项目规范 §4.1
+- 项目规范 §4.3
+- 代码规范 §6.3.3
+- 代码规范 §8.1.5
+- 代码规范 §9.3
+- 代码规范 §10.1.4
+- 测试规范 §4.1
+- 测试规范 §4.2.4
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 1.2 的归一化配置、1.3 迁移基线、2.3 部署证据边界、3.1–3.5 模块与框架构造器、现有连接池。
+- Produces: `bootstrap.Build` 与单一 `cmd/admin`；显式基础设施→模块→传输依赖图，`make build` 产出到 output，`make test` 为项目统一测试入口。
+
+**关联：** `R-01`、`R-02`、`R-03`、`R-09`；`BR-19`、`BR-20`、`BR-21`、`BR-23`；`AC-50`、`AC-51`、`AC-52`、`AC-56`、`AC-60`、`AC-61`、`AC-64`。
+
+**依赖与前置条件：** 所装配的构造器已提交。Q-10 确认实际运行配置；Q-11 确认前不得虚构可用的生产恢复证据，保持关闭并告警。EV-02/EV-03 需另行授权、真实设施和相应观测。Windows 缺 make 时，编译使用本任务 Go 命令并将 make 目标执行记未验证；预备好真实 Git Bash 与 GNU Make 后补其定向检查。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.6 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 显式装配已有 MySQL、Redis 单写端客户端、飞书客户端和安全证据提供方式；启动/释放与使用不交错，连接自动恢复不是安全恢复，关键写不隐式重试。直接构造的配置先校验；环境或证据不能确认时不放行业务。
+  - 组装两个独立路由集和 HTTPS 传输，仅符合证书运维条件才开启 mTLS 要求并校验身份。入口只加载、装配和运行；不通过公网回调暴露业务。装配期失败用框架 UNKNOWN 做内部诊断。
+  - 加可覆盖构建参数的 build/test 目标；定向检查 build 输出及 test 配方不带真实服务依赖，本任务不执行全仓测试。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -v -mod=readonly -count=1 -run '^Test_(Build|StartupRollback|RouteIsolation|SecurityWiring)_' ./internal/bootstrap`
+  Expected: 直接配置校验、依赖顺序、故障回滚、独立路由集、证据不全拒绝与条件 mTLS 均可进程内观察。
+  Run: `go build -mod=readonly -o output/admin.exe ./cmd/admin`
+  Expected: 只编译入口并在约定目录产出 Windows 二进制；不启动服务。其他平台用对应的 output/admin 名称。
+  Run: `make build`
+  Expected: GNU Make 与真实 Git Bash/受支持的 POSIX 环境齐备时执行；产物位于 output 且未跟踪，无真实服务依赖。
+  Run: `make -n test`
+  Expected: 装有 Make 时静态核对 test 为统一入口，不执行全量测试；工具缺失不是该检查通过。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/bootstrap/bootstrap.go internal/bootstrap/bootstrap_test.go cmd/admin/main.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.6` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/bootstrap/bootstrap.go cmd/admin/main.go Makefile internal/bootstrap/bootstrap_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 装配生产适配器和受限入口，交付构建目标" -- internal/bootstrap/bootstrap.go internal/bootstrap/bootstrap_test.go cmd/admin/main.go Makefile openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.8.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.8.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §4.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §6.3.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §8.1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §10.1.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.2.4 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+### Task 3.7: 交付 BFF 对接样例并回放关键失败场景
+
+**Files:**
+- Create: `internal/module/admin/test/testdata/bff_v1.json`、`docs/bff-admin-v1.md`
+- Test: `internal/module/admin/test/bff_test.go`
+- 路径来源：`design.md` §3.3 放置决议第 166、167、168 行。
+
+**规范条款：**
+- 项目规范 §1.2
+- 项目规范 §1.5
+- 项目规范 §3.4.8
+- 项目规范 §3.9
+- 代码规范 §7.3
+- 代码规范 §9.3
+- 测试规范 §4.1
+- 测试规范 §5.1
+- 测试规范 §5.2
+- 测试规范 §5.3
+
+**Interfaces:**
+- Consumes: 已冻结的线协议、3.3 的保护机制和 3.5 的真实路由用例；由合成向量、假时钟和飞书/数据依赖替身驱动。
+- Produces: 供 BFF 可复跑的签名、登录、刷新及拒绝向量；文档描述可恢复过期与结果不明的不同处置。
+
+**关联：** `R-03`、`R-06`、`R-08`、`R-09`、`R-10`；`BR-01`、`BR-09`、`BR-10`、`BR-11`、`BR-17`、`BR-19`、`BR-20`、`BR-24`；`AC-01`、`AC-03`、`AC-23`、`AC-28`、`AC-29`、`AC-30`、`AC-31`、`AC-32`、`AC-45`、`AC-46`、`AC-50`、`AC-51`、`AC-52`、`AC-53`、`AC-54`、`AC-55`、`AC-63`。
+
+**依赖与前置条件：** 1.4、3.3、3.5 完成所需冻结分支，不依赖真实环境或 BFF 的生产实现；Q-09 确认样例和规则之前不对接发布。EV-01–EV-03 独立于此测试。
+
+- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+  - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
+  - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.7 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
+- [ ] **Step 1: 实现**
+  - 只使用合成密钥、声明和凭证；逐步复跑合法签名、被篡改/重复 Nonce、响应原请求绑定、登录一次消费、过期、轮换同尝试命中、不同尝试竞争与明确重用。文档的测试入口与实际版本一致。
+  - 把 BFF 重试行为限制在样例/对接说明，不实现 BFF 服务。验证可信 `TOKEN_EXPIRED` 且未执行才刷新并补发一次；补发照常查实时权限/版本。未知结果、签名无法验证或普通 401 不触发重试，先查状态或人工确认。
+  - 以最小合成负例复跑安全状态不明和旧凭证不能恢复；不把真实应用权限、网络隔离或多实例恢复标记为通过。
+  - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
+- [ ] **Step 2: 定向验证**
+  Run: `go test -mod=readonly -v -count=1 -run '^Test_(BFFVectors|WriteRetryContract|RecoveryContract)_' ./internal/module/admin/test`
+  Expected: 所有约定的正反用例运行；断言实际 Gin 返回值、是否进入处理、轮换和写入次数与审计，且无外部服务调用。
+  失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
+- [ ] **Step 3: 写后检查与独立规范复核**
+  - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
+  - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/test/bff_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.7` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
+- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+  主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
+
+  ```powershell
+  git add --intent-to-add -- internal/module/admin/test/testdata/bff_v1.json docs/bff-admin-v1.md internal/module/admin/test/bff_test.go openspec/changes/gin-admin-backend
+  git commit --only -m "feat: 交付 BFF 对接样例并回放关键失败场景" -- internal/module/admin/test/bff_test.go internal/module/admin/test/testdata/bff_v1.json docs/bff-admin-v1.md openspec/changes/gin-admin-backend
+  python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
+  ```
+
+- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **规范证据**：
+  - 实现者：待实施时记录
+  - 复核者：待独立复核时记录
+  - 复核候选：尚未生成
+
+  | 条款 | 结论 | 证据 |
+  | --- | --- | --- |
+  | 项目规范 §1.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §1.5 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.4.8 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 项目规范 §3.9 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §7.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 代码规范 §9.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §4.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.1 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.2 | 未验证 | 待记录实际候选的文件位置或证据 |
+  | 测试规范 §5.3 | 未验证 | 待记录实际候选的文件位置或证据 |
+
+## 验证
+
+验证：见 acceptance.md
