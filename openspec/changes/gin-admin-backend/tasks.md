@@ -767,23 +767,23 @@
 
 **依赖与前置条件：** 先用内存状态验证确定规则；实际调用由 2.4 及 2.7 接入。Q-12 的不可用目标、人工防锁死计数和委派对象未定分支不得硬编码或对外放行。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 2.6 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 实现启用组并集、当前会话内置组、增删组差集和当前委派范围的判定。不要把有委派资格等同于获得组权限，不按路由字符串或展示名推断业务授权。
   - 用表驱动对照目标状态、本人、内置组、角色项与成员范围；只锚定已确认的保护规则和授权结果。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -mod=readonly -count=1 -run '^Test_(ResolvePermissions|AuthorizeMutation)_' ./internal/module/admin`
   Expected: 相同权限的剩余贡献、旧会话的超管约束、差集和拒绝结果均可观察；待定分支未被默认为业务规则。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l internal/module/admin/permissions.go internal/module/admin/permissions_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.6` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 2.6` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -792,24 +792,34 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -mod=readonly -count=1 -run '^Test_(ResolvePermissions|AuthorizeMutation)_' ./internal/module/admin`；退出码 0；证据位置 `internal/module/admin/permissions_test.go:251 Test_ResolvePermissions_EffectiveSet：启用组并集与停用组退出后剩余贡献、当前会话内置组资格和委派不授权`、`internal/module/admin/permissions_test.go:587 Test_AuthorizeMutation_Bindings：绑定差集、逐变动组委派、自绑/超管目标、人工禁用与停用组边界`、`internal/module/admin/permissions_test.go:885 Test_AuthorizeMutation_AccountStates：账号目标范围、启用资格、最后一位有效超管拒绝与仍有其他有效超管放行`、`internal/module/admin/permissions_test.go:1109 Test_AuthorizeMutation_RoleGroups：新建/复制权限覆盖、编辑改前改后覆盖与自绑、成员绑定额外分配权限和委派、删除/内置保护`、`internal/module/admin/permissions_test.go:1630 Test_AuthorizeMutation_Delegates：仅有效超管可维护名单、保留/移除既有对象与新增资格待定拒绝`、`internal/module/admin/permissions_test.go:1765 Test_AuthorizeMutation_RequiresActiveActor：缺失或非启用操作人与未知变更拒绝`、`internal/module/admin/permissions_test.go:774、794、997、1059、1698、1714：Q-12 不可用目标、暂停超管计数与新增委派对象分支均拒绝而非默认授权`、`internal/module/admin/permissions.go:126 ResolvePermissions；:253 AuthorizeMutation：纯读取实现与各变更类型授权入口`、`.superpowers/sdd/gin-admin-backend/task-2.6/test-output.txt：实际输出 6 个顶层测试与 91 个子测试 PASS、0 SKIP、退出码 0`。
+- **行为证据**：命令 `gofmt -l internal/module/admin/permissions.go internal/module/admin/permissions_test.go`；退出码 0；证据位置 `两个手写 Go 文件均无列出路径，gofmt 检查通过`。
+- **行为证据**：命令 `go vet ./internal/module/admin`；退出码 0；证据位置 `受影响包静态检查通过，无诊断输出`。
+- **行为证据**：命令 `go test -mod=readonly -count=1 ./internal/module/admin`；退出码 0；证据位置 `受影响包全部测试通过，包括既有的 options_test.go；输出 ok platform-admin/internal/module/admin`。
+- **行为证据**：命令 `go run ./openspec/scripts/rulecheck`；退出码 0；证据位置 `rulecheck: 通过；导出声明文档注释、结构体字段注释与 gofmt 检查通过`。
+- **行为证据**：命令 `openspec status --change gin-admin-backend --json`；退出码 0；证据位置 `changeRoot 为 E:/project/src/refactor-gin-admin-backend/openspec/changes/gin-admin-backend，与派发资料一致`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend`；退出码 0；证据位置 `使用 DSH bundled Python 3.12.14 运行；输出 Workflow structure check: OK；未检查 implementation anchors，不构成验收或独立复核`。
+- **行为证据**：命令 `python -X utf8 openspec/scripts/sdd_candidate.py snapshot --change-dir "E:\project\src\refactor-gin-admin-backend\openspec\changes\gin-admin-backend" --task 2.6 --base d7abb76f0bb58a378fb98faa29a8fe7eb2dfa18f --id-only`；退出码 0；证据位置 `使用 DSH bundled Python 3.12.14 运行；定向验证前输出 tree:0e01077b98473c6bbbee91c8f96d2689ca0a1972，定向验证后再次输出同一候选；固定 base d7abb76f0bb58a378fb98faa29a8fe7eb2dfa18f`。
+- **行为证据**：命令 `git status --short --untracked-files=all`；退出码 0；证据位置 `仅显示 ?? internal/module/admin/permissions.go 与 ?? internal/module/admin/permissions_test.go；未暂存、未提交、未修改其他任务文件`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-2-6`
+  - 复核者：`review-2-6`
+  - 复核候选：`tree:0e01077b98473c6bbbee91c8f96d2689ca0a1972`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.4.8 | 待复核 | - |
-  | 项目规范 §3.4.9 | 待复核 | - |
-  | 项目规范 §3.4.10 | 待复核 | - |
-  | 代码规范 §3.1.6 | 待复核 | - |
-  | 代码规范 §8.2.2 | 待复核 | - |
-  | 代码规范 §9.3 | 待复核 | - |
-  | 测试规范 §2.3 | 待复核 | - |
-  | 测试规范 §5.1 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.4 | 通过 | `permissions.go:1,109-121,126-150,253-289` 为 admin 模块内纯内存权限/授权判定，无其他模块表键或框架持久化模型访问 |
+  | 项目规范 §3.4.8 | 通过 | 标识/模型、有效权限、统一授权入口、分类裁决与私有辅助分别位于 `permissions.go:6-121,123-150,250-289,291-622,624-735`；测试同包 `permissions_test.go:1`；无 import、无 init、未引用其他模块私有实现 |
+  | 项目规范 §3.4.9 | 通过 | 仅消费已核验账户/组/成员/委派快照与当前会话资格（`permissions.go:109-121,261-269`），不依据 Gin 路由或展示名（`3-4,133-148`） |
+  | 项目规范 §3.4.10 | 通过 | 只暴露决策输入值类型与 `PermissionSet`/`MutationDecision`（`permissions.go:109-121,237-241`），无内部持久化模型/表键，无 framework 或其他模块依赖 |
+  | 代码规范 §3.1.6 | 通过 | 导出类型、常量、函数与字段均有文档说明（`permissions.go:6-7,26-27,67-68,79-121,152-241`）；`rulecheck` 退出 0 |
+  | 代码规范 §8.2.2 | 通过 | 权限、状态、变更类型、拒绝原因均为命名常量（`permissions.go:9-24,70-77,155-170,188-235`）；分支比较常量/布尔值，无业务魔法值 |
+  | 代码规范 §9.3 | 通过 | 无 SQL/密钥；nil 请求、操作人、未知 Kind、目标/组存在性、未识别状态、增删重叠与停用/内置保护均先校验（`permissions.go:258-311,392-449,509-622`），拒绝不产生变更 |
+  | 测试规范 §2.3 | 通过 | 6 个顶层测试 91 个子测试覆盖 `ResolvePermissions` 与 `AuthorizeMutation` 的允许/拒绝路径（`permissions_test.go:251,587,885,1109,1630,1765`）；AC-18/19/21/22/33/34/35/41/42/44 均有对应子用例，22 个拒绝常量均被引用 |
+  | 测试规范 §5.1 | 通过 | 表驱动、中文 name、t.Run；子测试含 `[BR-xx/AC-xx]`，Q-12 子用例含 `[Q-12]`；覆盖空集、多组、停用组、人工禁用、缺失对象、未知状态，无真实 I/O/时钟/随机，公开入口构造前置状态 |
+  | 测试规范 §5.3 | 通过 | 精确断言权限集合或 `Allowed+Reason`（`permissions_test.go:43-76`）；每例拒绝前后比较输入状态未变（`:579-581,877-879`）；helper 标 `t.Helper`，失败信息含 got/want 及 session/state/request |
+
+- **复核结论**：`review-2-6` 独立复核通过；有效权限、授权范围与 Q-12 待定分支均符合任务约定，未测的 HTTP/事务/持久化边界留给后续任务。
 
 ### Task 2.7: 在生效边界执行账号与角色管理写入
 
