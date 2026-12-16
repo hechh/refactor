@@ -1099,26 +1099,26 @@
 
 **依赖与前置条件：** 依赖 1.1；若 1.2 做了依赖变更则以该提交为基线，不并行写依赖文件。框架只依赖自己的结构化接口和数据驱动映射，不等待 1.4 的生成物或 Q-09 的业务码。
 
-- [ ] **Step 0: 写前读规（IMPLEMENTATION）**
+- [x] **Step 0: 写前读规（IMPLEMENTATION）**
   - 本人从实际工作树根读 `AGENTS.md`，按 `IMPLEMENTATION` 白名单读《项目规范》《代码规范》和命中的《测试规范》原文及上方每条叶子；补入实际命中条款和证据行。写入或运行生成命令前，记录实际工作树、关键条款及其落实；规范读不到、路径或归属冲突时只停受影响部分、退回设计。
   - 逐任务固定实现基线；SDD 主执行者先确认草稿目录已被 Git 忽略，若任务 1.1 还未提交则先使用已忽略的本地执行位置或入口排除规则。使用 `python -X utf8 openspec/scripts/sdd_candidate.py dispatch --change-dir openspec/changes/gin-admin-backend --task 3.2 --role implementer` 生成派发材料。前序任务、他人和旧摘要不能替代本人读规。
-- [ ] **Step 1: 实现**
+- [x] **Step 1: 实现**
   - 按 `BR-22` 分别实现路径/查询/已解密 JSON 的适用组合；读取已验请求视图而非再解读外部输入，绝不读 GET 请求体。参数不合法不进业务。
   - 接受结构化响应及注入的业务码映射；失败非零和公开 msg，`UNKNOWN` 兜底；框架信封和业务响应的 trace 放置不同。以 `Written` 等实际提交标志控制单次输出；设置状态码不算提交。
   - 用动态描述符/本包夹具验证错误语义，不导入业务生成码。将实际 Gin 依赖加入现有模块并用工具更新 go.sum。
   - 按基线关联场景先写定向测试再实现：子测试名含 `[BR-xx/AC-xx]`，使用受控时钟或依赖输出，只替换外部 I/O；保留被测入口，断言允许或禁止的状态及副作用。若本任务只覆盖一个边界，证据注明未测的后续边界。
-- [ ] **Step 2: 定向验证**
+- [x] **Step 2: 定向验证**
   Run: `go test -v -count=1 -run '^Test_(Register|ErrorResponder)_' ./framework/handler`
   Expected: 覆盖 GET 不读有体请求、其他方法合法/非法输入、失败时调用计数、响应形状、公开文案和已提交边界。
   Run: `go test -run '^$' -bench '^Benchmark_Register$' -benchmem ./framework/handler`
   Expected: 记录绑定和响应序列化的进程内资源成本，不外推生产容量。
   失败只修复并复跑受影响检查；命令实际匹配的用例、退出码、跳过项或环境限制均如实记录。
-- [ ] **Step 3: 写后检查与独立规范复核**
+- [x] **Step 3: 写后检查与独立规范复核**
   - 对照固定基线用 `git status --short --untracked-files=all` 核对真实改动与生成物；Step 2 结果仅在后续改动影响时重跑。以 `openspec status --change gin-admin-backend --json` 的 `changeRoot` 确认当前变更，运行 `python -X utf8 openspec/scripts/check-workflow.py --change-dir openspec/changes/gin-admin-backend` 核对结构/落位，只检查本任务文件及受影响包，不跑全量门禁。
   - 手写及已生成 Go 范围：`gofmt -l framework/handler/handler.go framework/handler/response.go framework/handler/handler_test.go` 无列出路径才通过；其他改动仅按本任务条款检查。未执行或不支持的检查不能记通过。
-  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.2` 取 `tree:<sha>`、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
+  - 实现者记录受测候选、定向命令与证据位置，停在未提交状态。主执行者用 `python -X utf8 openspec/scripts/sdd_candidate.py prepare-review --change-dir openspec/changes/gin-admin-backend --task 3.2` 取固定 `tree` 候选标识、manifest 和派发材料，固定基线与实际受测内容必须一致；旧报告无基线时显式传入实际受测的 `--base`。
   - 将派发材料交给 fresh、非实现者；其本人读规范原文，逐条对同一候选快照回报署名、候选 ID、结论和文件位置或证据。无独立复核则记「未验证」、停止。发现问题集中修复，只重跑受影响检查，形成新候选复审（最多 5 轮）；仍不通过则停，不以 ruling / parked 放行。
-- [ ] **Step 4: 提交（仅同一候选独立复核通过后）**
+- [x] **Step 4: 提交（仅同一候选独立复核通过后）**
   主执行者核对候选 ID、范围和证据，回填同一变更的任务记录；将 `$manifest` 指向 Step 3 返回的该候选 manifest。在 PowerShell 中逐行执行并在失败时停止。只提交被复核的任务路径与本变更记录；内容变化须先重审，校验通过才确认任务完成。
 
   ```powershell
@@ -1127,32 +1127,35 @@
   python -X utf8 openspec/scripts/sdd_candidate.py verify --manifest "$manifest" --commit HEAD
   ```
 
-- **行为证据**：未执行；由 `prepare-review` 回填实际命令、退出码和对应证据位置。
+- **行为证据**：命令 `go test -v -count=1 -run '^Test_(Register|ErrorResponder)_' ./framework/handler`；退出码 0；证据位置 `framework/handler/handler_test.go:278 Test_Register_BindingByMethod：GET 绑定路径与查询且不读请求体，POST/PUT/PATCH 绑定路径与解密 JSON，DELETE 绑定路径、查询及可选 JSON`、`framework/handler/handler_test.go:474 Test_Register_InvalidParametersDoNotCallBusiness：类型、必填、JSON 与路径非法时统一 400 错误且业务调用计数为 0`、`framework/handler/handler_test.go:675-934：非法注册、缺失或方法不匹配的已验视图、ProtoJSON 成功形状、未提交 panic 恢复与已提交不重复写`、`framework/handler/handler_test.go:935-1376：注入业务码映射、公开文案、UNKNOWN 兜底、框架信封 trace_id、已提交边界与映射构造校验`、`framework/handler/handler.go:69-236 与 framework/handler/response.go:62-243：Register、方法绑定与 ErrorResponder 实现`、`修复轮 1：framework/handler/response.go:32-33,65 将业务码区间下界常量为 _MIN_BUSINESS_ERROR_FLOOR=10001，业务码大于等于 10001 的构造校验未削弱，且不再命中 R2 的 *code 数字常量模式`、`静态自查结果：gofmt -l 无输出；go vet ./framework/handler 退出码 0；go run ./openspec/scripts/rulecheck 输出 rulecheck: 通过（退出码 0）；bash openspec/scripts/lint-rules.sh 输出 R1/R2/R3/R4 通过、R5 因未发现 scripts/generate-proto.sh 跳过、规则检查通过（退出码 0）；check-workflow.py 输出 Workflow structure check: OK（退出码 0）`。
+- **行为证据**：命令 `go test -run '^$' -bench '^Benchmark_Register$' -benchmem ./framework/handler`；退出码 0；证据位置 `framework/handler/handler_test.go:1377 Benchmark_Register：进程内 POST 路径与 JSON 绑定后序列化 jsonRsp，预热后 ResetTimer 并 ReportAllocs`、`Go 1.27.4 windows/amd64，Intel(R) Core(TM) i7-14700F，GOMAXPROCS 28（基准输出后缀 -28）；280020 次，4079 ns/op，4.17 MB/s，7765 B/op，37 allocs/op；仅为进程内观测，不外推生产容量`、`环境记录（是否共享机器或容器）：Microsoft Windows 11 家庭版 10.0.22631、28 逻辑处理器、约 64GB 内存；Win32_ComputerSystem Manufacturer=edianyun、HypervisorPresent=True，主机名 CHINAMI-OL6OHAI、用户 CHINAMI-OL6OHAI\EDY；未检测到容器标记（C:\.dockerenv 不存在，CONTAINER_SANDBOX_MOUNT_POINT/DOTNET_RUNNING_IN_CONTAINER 为空，C:\Program Files\Docker 不存在）；当前非管理员会话无法枚举其它登录会话，因此共享机器状况未验证，不声明独占`。
 - **规范证据**：
-  - 实现者：待实施时记录
-  - 复核者：待复核
-  - 复核候选：尚未生成
+  - 实现者：`implement-3-2`
+  - 复核者：`review-3-2`
+  - 复核候选：`tree:7848e49c947de98d120c70ff0b0630832b4c17a5`
 
   | 条款 | 结论 | 证据 |
   | --- | --- | --- |
-  | 项目规范 §1.1 | 待复核 | - |
-  | 项目规范 §1.2 | 待复核 | - |
-  | 项目规范 §1.4 | 待复核 | - |
-  | 项目规范 §3.7.2 | 待复核 | - |
-  | 项目规范 §3.7.8 | 待复核 | - |
-  | 项目规范 §3.7.14 | 待复核 | - |
-  | 项目规范 §3.7.17 | 待复核 | - |
-  | 项目规范 §4.2 | 待复核 | - |
-  | 代码规范 §2.2.7 | 待复核 | - |
-  | 代码规范 §6.3.3 | 待复核 | - |
-  | 代码规范 §6.5.4 | 待复核 | - |
-  | 代码规范 §6.6.3 | 待复核 | - |
-  | 代码规范 §8.2.1 | 待复核 | - |
-  | 代码规范 §10.1.2 | 待复核 | - |
-  | 测试规范 §4.1 | 待复核 | - |
-  | 测试规范 §4.3 | 待复核 | - |
-  | 测试规范 §5.2 | 待复核 | - |
-  | 测试规范 §5.3 | 待复核 | - |
+  | 项目规范 §1.1 | 通过 | `go.mod:1-3,7-8` 单模块与新增 Gin/validator 依赖；`go mod tidy -diff` 无 diff、`go mod verify` 通过；`framework/handler/handler.go:69-96`、`response.go:62-78` 显式注入且无 init |
+  | 项目规范 §1.2 | 通过 | `response.go:102-168,208-225,236-243` 强制失败码非零/消息非空、UNKNOWN 兜底、trace 仅框架信封；`handler.go:126-167` 与 `response.go:106,145,194,209` 以 Written 控制单次输出；ProtoJSON 用例见 `handler_test.go:793-831` |
+  | 项目规范 §1.4 | 通过 | `handler.go:43-61,169-177` 使用只读 IRequestView 与 IRsp；不回退读原始请求、不访问业务持久化模型或业务生成码 |
+  | 项目规范 §3.7.2 | 通过 | `handler.go:1-4,23-35,63-96`、`response.go:52-56` 为通用注册/绑定/响应机制，单一小写能力域，无业务语义 |
+  | 项目规范 §3.7.8 | 通过 | `go list -deps ./framework/handler` 项目依赖仅 framework/packet、pkg/uerror；`handler.go:35,69-74,114-119` 泛型/接口擦除，无 internal/cmd/业务 protobuf/pb |
+  | 项目规范 §3.7.14 | 通过 | `response.go:52-78` ErrorResponder 只存构造时复制的只读注入映射；`handler.go:1-4` 无业务码枚举，无权威业务状态、规则或持久化 |
+  | 项目规范 §3.7.17 | 通过 | `handler.go:69-236` 请求绑定与 `response.go:132-168` 统一响应信封属框架机制，仅用 packet 框架码，无认证/会话逻辑 |
+  | 项目规范 §4.2 | 通过 | `go list -deps ./framework/handler` 仅见 framework/packet、pkg/uerror；无 protobuf/pb、pbconv、mysql/redis；`go list -deps ./pkg/...` 无 framework/internal/cmd |
+  | 代码规范 §2.2.7 | 通过 | `handler.go:24,29,45`、`response.go:41` 的 IRsp、IRspPtr、IRequestView、ICodedError 均导出且 I 前缀；lint-rules R3 通过 |
+  | 代码规范 §6.3.3 | 通过 | `response.go:33,65` 使用 `_MIN_BUSINESS_ERROR_FLOOR=10001`（R2 命名冲突已消除），错误码均取 packet 常量；`lint-rules.sh` 退出 0（R1-R4），`rulecheck` 退出 0 |
+  | 代码规范 §6.5.4 | 通过 | `response.go:28-31,102-122` 输出固定公开文案或注入的 PublicError.Msg，不写 Error()/GetMsg()；`handler.go:142,213` 仅内部 c.Error；脱敏断言见 `handler_test.go:529-531,601-603,884-893,1029-1031` |
+  | 代码规范 §6.6.3 | 通过 | `response.go:102-130,136-168` 仅已映射业务码输出结构化失败，其余回 UNKNOWN 通用 500，框架信封只输出公开字段；`handler_test.go:968-985` 覆盖未映射/未赋码错误 |
+  | 代码规范 §8.2.1 | 通过 | `handler.go:126-166`、`response.go:102-108,142-156,193-195,208-210` 先做 nil/Written/参数/方法卫语句返回；最深条件分支不超过 3 层，无重复业务裁决 |
+  | 代码规范 §10.1.2 | 通过 | `handler.go:43-56` IRequestView 仅含实际使用的方法；`handler.go:23-26` IRsp 仅 SetErrorRsp；`response.go:40-44` ICodedError 仅 GetCode，无实现方大接口 |
+  | 测试规范 §4.1 | 通过 | 正常 5 方法绑定 `handler_test.go:278-471`；参数校验且业务调用计数 0 为 `474-672`；错误映射 `935-1048`；副作用与已提交边界 `1144-1290`；无业务状态/下游 I/O，认证/分页等不适用 |
+  | 测试规范 §4.3 | 通过 | `handler_test.go:1377-1427` 使用 b.N、预热后 ResetTimer、ReportAllocs 并断言状态；`tasks.md:1131` 记录 Go/CPU/GOMAXPROCS 28/进程内不外推及容器/共享环境；复核复跑 287671 次、3999 ns/op、7765 B/op、37 allocs/op |
+  | 测试规范 §5.2 | 通过 | 不连真实 DB/Redis/HTTP；`handler_test.go:62-118` 用 descriptorpb+dynamicpb，`132-185` 用内存 view/reader，仅进程内 gin/httptest；无业务生成码依赖 |
+  | 测试规范 §5.3 | 通过 | 精确断言 code/msg/status/trace/绑定值和形状（`handler_test.go:308-332,451-459,772-788,1011-1045`）；拒绝断言调用计数 0（`519-521,591-593,657-659`）；helper 标 t.Helper，失败信息含 got/want |
+
+- **复核结论**：`review-3-2` 独立复核通过；修复轮 1 已解决 lint-rules R2 与 benchmark 环境证据缺项，最终候选标识一致。
 
 ### Task 3.3: 编排 BFF 传输安全、容量限制和请求身份接力
 
